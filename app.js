@@ -121,7 +121,7 @@ function cargar() {
     // primera vez en modo prueba: copia rutinas, rotación y bloque reales, sin entrenos ni conexión
     let real = {};
     try { real = JSON.parse(localStorage.getItem('gym-v1')) || {}; } catch (_) { real = {}; }
-    s = { rutinas: real.rutinas, ciclo: real.ciclo, plan: real.plan, bloque: real.bloque, cfg: { paso: (real.cfg || {}).paso || 2.5, pantalla: true, ntfy: (real.cfg || {}).ntfy || '' } };
+    s = { rutinas: real.rutinas, ciclo: real.ciclo, plan: real.plan, bloque: real.bloque, cfg: { paso: (real.cfg || {}).paso || 2.5, pantalla: true, ntfy: (real.cfg || {}).ntfy || '', adelanto: (real.cfg || {}).adelanto ?? 5 } };
   }
   if (PRUEBA) {
     // en prueba también se ven tus entrenos reales (para que las sugerencias de peso funcionen);
@@ -142,7 +142,7 @@ function cargar() {
     series: s.series || [],
     cardio: s.cardio || [],
     cola: s.cola || [],
-    cfg: Object.assign({ url: '', clave: '', paso: 2.5, pantalla: true, ntfy: '' }, s.cfg || {}),
+    cfg: Object.assign({ url: '', clave: '', paso: 2.5, pantalla: true, ntfy: '', adelanto: 5 }, s.cfg || {}),
     sesion: s.sesion || { fecha: '', diaId: '' },
     timer: s.timer || null,
   };
@@ -391,7 +391,8 @@ const NTFY = 'https://ntfy.sh/';
 const ntfyUrl = (extra = '') => `${NTFY}${encodeURIComponent(S.cfg.ntfy)}/descanso${extra}`;
 function ntfyProgramar() {
   if (!S.cfg.ntfy || !S.timer) return;
-  const at = Math.round(S.timer.fin / 1000);
+  // se adelanta unos segundos porque ntfy tarda un poco en entregar los avisos programados
+  const at = Math.round(S.timer.fin / 1000 - num(S.cfg.adelanto ?? 5));
   if (at - Date.now() / 1000 < 10) { ntfyCancelar(); return; } // ntfy necesita al menos 10 s
   const q = new URLSearchParams({ at: String(at), title: 'Descanso terminado', priority: '5', tags: 'stopwatch' });
   fetch(`${ntfyUrl()}?${q}`, { method: 'POST', mode: 'no-cors', body: S.timer.siguiente ? `Siguiente: ${S.timer.siguiente}` : 'A por la siguiente serie' }).catch(() => {});
@@ -459,7 +460,7 @@ function pintarTimer() {
     if (!S.timer) { bar.hidden = true; clearInterval(tick); return; }
     const resta = (S.timer.fin - Date.now()) / 1000;
     // con la app a la vista ya avisa ella: se anula el aviso de ntfy para no duplicarlo
-    if (resta <= 2.5 && S.timer.ntfy && !document.hidden) ntfyCancelar();
+    if (resta <= num(S.cfg.adelanto ?? 5) + 2.5 && S.timer.ntfy && !document.hidden) ntfyCancelar();
     if (resta > 0 && resta <= 3 && S.timer.bip > Math.ceil(resta)) {
       S.timer.bip = Math.ceil(resta);
       pitido([0], 660); // cuenta atrás 3-2-1
@@ -871,6 +872,8 @@ function vAjustes() {
           <li>Permite las notificaciones cuando te lo pida.</li>
           <li>Pulsa «Probar aviso», bloquea el móvil y espera 10 s.</li>
         </ol>
+        <label class="field"><span>Adelantar el aviso (si llega tarde)</span>
+          <select class="input" data-field="adelanto">${[0, 3, 5, 8, 10, 15].map((n) => `<option value="${n}" ${num(S.cfg.adelanto ?? 5) === n ? 'selected' : ''}>${n} s antes</option>`).join('')}</select></label>
         <button class="btn sm" data-act="ntfyProbar">Probar aviso</button>
         <button class="btn danger sm" data-act="ntfyDesactivar">Desactivar</button>`
       : `<button class="btn sm" data-act="ntfyActivar">Activar aviso con el móvil bloqueado</button>`}
@@ -1100,6 +1103,7 @@ document.addEventListener('change', (ev) => {
     S.plan = { inicio: hoy(), pos: 0 };
     encolarConfig(); toast('Ciclo guardado'); render(); return;
   }
+  if (f === 'adelanto') { S.cfg.adelanto = num(el.value); guardar(); toast(`El aviso llegará ${S.cfg.adelanto} s antes`); return; }
   if (f === 'bloqueCiclos') { S.bloque.ciclos = Math.max(1, Math.round(num(el.value))); encolarConfig(); render(); return; }
   if (f === 'bloquePrevias') {
     S.bloque = Object.assign({}, S.bloque, { inicio: hoy(), previas: Math.max(0, Math.round(num(el.value))) });
