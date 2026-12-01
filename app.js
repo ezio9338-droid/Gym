@@ -48,8 +48,11 @@ function rutinasPorDefecto() {
 function cicloPorDefecto() { return ['Push', 'Cardio', 'Pull', 'Leg 1', 'Push', 'Cardio', 'Pull', 'Leg 2']; }
 // Punto de partida del ciclo: el 1 de diciembre de 2026 tocaba Cardio (posición 1)
 function planPorDefecto() { return { inicio: '2026-12-01', pos: 1 }; }
-// Bloque: 8 ciclos de 4 sesiones. El 1-12-2026 ya iban 9 sesiones (ciclos 1 y 2 + el Push del 3º)
-function bloquePorDefecto() { return { inicio: '2026-12-01', previas: 9, ciclos: 8, porCiclo: 4 }; }
+// Bloque: 8 ciclos de 8 sesiones (de Push a Leg 2). El 1-12-2026 ya iban 17 sesiones
+// (ciclos 1 y 2 completos + el primer Push del 3º); ese día toca el primer Cardio/Pull del ciclo 3
+function bloquePorDefecto() { return { inicio: '2026-12-01', previas: 17, ciclos: 8, porCiclo: 8, v: 2 }; }
+// corrige el bloque de la primera versión (que contaba ciclos de 4 sesiones)
+const migrarBloque = (b) => (!b || !b.v ? bloquePorDefecto() : b);
 
 const CARDIO_TIPOS = ['Cinta inclinada', 'Carrera normal', 'Series escalera', 'Escaleras + bici', 'Otro'];
 
@@ -91,7 +94,7 @@ function cargar() {
     rutinasAt: s.rutinasAt || 0,
     ciclo: s.ciclo || cicloPorDefecto(),
     plan: s.plan || planPorDefecto(),
-    bloque: s.bloque || bloquePorDefecto(),
+    bloque: migrarBloque(s.bloque),
     series: s.series || [],
     cardio: s.cardio || [],
     cola: s.cola || [],
@@ -259,7 +262,7 @@ async function sincronizar(pull = true) {
             S.rutinas = migrarNombres(c.rutinas); S.rutinasAt = c.at;
             if (Array.isArray(c.ciclo)) S.ciclo = c.ciclo;
             if (c.plan) S.plan = c.plan;
-            if (c.bloque) S.bloque = c.bloque;
+            if (c.bloque) S.bloque = migrarBloque(c.bloque);
           }
         } catch (_) { /* config dañada: se ignora */ }
       } else if (!S.cola.some((o) => o.op === 'config')) {
@@ -889,7 +892,7 @@ const A = {
   nuevoBloque() {
     if (!V.confirmarBloque) { V.confirmarBloque = true; render(); return; }
     const inicio = sesionDeHoy() ? manana() : hoy();
-    S.bloque = Object.assign({}, S.bloque, { inicio, previas: 0 });
+    S.bloque = Object.assign({}, S.bloque, { inicio, previas: 0, v: 2 });
     S.plan = { inicio, pos: 0 };
     S.sesion = { fecha: '', diaId: '' };
     V.confirmarBloque = false;
