@@ -34,7 +34,8 @@ En un minuto estará en `https://<usuario>.github.io/Gym/`.
 La hoja creará sola las pestañas `Series`, `Cardio` y `Config`.
 
 ## Uso
-- **Hoy:** te propone el día siguiente de la rotación (Pierna 1 → Push → Pull → Pierna 2); puedes elegir otro.
+- **Hoy:** te propone la sesión que toca según la rotación Push → Cardio → Pull → Leg, alternando Leg 1 y Leg 2 en cada vuelta. Puedes elegir otra: la que tocaba queda pendiente para el día siguiente y el resto del ciclo sigue igual (por ejemplo, si toca Cardio y haces Pull, al día siguiente toca Cardio y luego Leg 1).
+- **Rotación:** en Rutinas puedes cambiar el orden del ciclo o, si se descuadra, indicar qué toca hoy.
 - **Ejercicio:** muestra lo que hiciste la última vez, sugiere subir peso si completaste todo y lanza el descanso al guardar cada serie.
 - **Superseries:** un ejercicio con descanso 0 te lleva directo al siguiente y vuelve después del descanso.
 - **Rutinas:** edita días, ejercicios, series, repeticiones, descansos y notas de técnica. Se guardan también en la hoja.

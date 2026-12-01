@@ -5,7 +5,7 @@ const e = (nombre, series, reps, descanso, nota = '') => ({ id: uid(), nombre, s
 
 function rutinasPorDefecto() {
   return [
-    { id: uid(), nombre: 'Pierna 1', ejercicios: [
+    { id: uid(), nombre: 'Leg 1', ejercicios: [
       e('Hack Squat', 4, 8, 90, 'Excéntrica lenta, concéntrica explosiva. Empuja con toda la planta. Baja a 90º y no bloquees la rodilla arriba.'),
       e('Squat Hammer', 4, 8, 90),
       e('Sóleo', 4, 10, 60, 'Pierna a 90º. Aguanta 1 s en máxima extensión abajo y aprieta 0,5 s arriba.'),
@@ -32,7 +32,7 @@ function rutinasPorDefecto() {
       e('Curl barra Z', 4, 8, 75, 'Extiende todo lo que puedas. Bajada lenta, subida con potencia pero con control.'),
       e('Curl bayesian', 4, 10, 75, 'Polea casi a la altura del codo. Húmero bloqueado, cuerpo estable, excéntrica lenta hasta extender del todo.'),
     ]},
-    { id: uid(), nombre: 'Pierna 2', ejercicios: [
+    { id: uid(), nombre: 'Leg 2', ejercicios: [
       e('Hack Squat', 4, 8, 90, 'Excéntrica lenta, concéntrica explosiva. Empuja con toda la planta. Baja a 90º y no bloquees la rodilla arriba.'),
       e('Prensa tumbado', 4, 8, 90, 'Cadera bien pegada al asiento, agárrate fuerte. Empuja con potencia y vuelve lento hasta 90º.'),
       e('Gemelo barra (pies en V)', 4, 10, 60, 'Pierna extendida sin bloquear. Aguanta 1 s abajo y aprieta 0,5 s arriba.'),
@@ -43,6 +43,11 @@ function rutinasPorDefecto() {
     ]},
   ];
 }
+
+// Rotación: Push → Cardio → Pull → Leg, alternando Leg 1 y Leg 2 en cada vuelta
+function cicloPorDefecto() { return ['Push', 'Cardio', 'Pull', 'Leg 1', 'Push', 'Cardio', 'Pull', 'Leg 2']; }
+// Punto de partida del ciclo: el 1 de diciembre de 2026 tocaba Cardio (posición 1)
+function planPorDefecto() { return { inicio: '2026-12-01', pos: 1 }; }
 
 const CARDIO_TIPOS = ['Cinta inclinada', 'Carrera normal', 'Series escalera', 'Escaleras + bici', 'Otro'];
 
@@ -80,8 +85,10 @@ function cargar() {
   let s = {};
   try { s = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (_) { s = {}; }
   return {
-    rutinas: s.rutinas || rutinasPorDefecto(),
+    rutinas: migrarNombres(s.rutinas || rutinasPorDefecto()),
     rutinasAt: s.rutinasAt || 0,
+    ciclo: s.ciclo || cicloPorDefecto(),
+    plan: s.plan || planPorDefecto(),
     series: s.series || [],
     cardio: s.cardio || [],
     cola: s.cola || [],
@@ -89,6 +96,10 @@ function cargar() {
     sesion: s.sesion || { fecha: '', diaId: '' },
     timer: s.timer || null,
   };
+}
+function migrarNombres(rutinas) {
+  rutinas.forEach((r) => { if (r.nombre === 'Pierna 1') r.nombre = 'Leg 1'; if (r.nombre === 'Pierna 2') r.nombre = 'Leg 2'; });
+  return rutinas;
 }
 function guardar() {
   try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (_) { toast('No se pudo guardar en el móvil'); }
@@ -125,22 +136,63 @@ function sugerencia(ex) {
   return completo ? { peso: max + num(S.cfg.paso), sube: true } : { peso: max, sube: false };
 }
 
+/* ---- Rotación ----
+   El ciclo es una lista fija (Push, Cardio, Pull, Leg 1, Push, Cardio, Pull, Leg 2…).
+   Cada día entrenado "tacha" la próxima aparición de esa sesión en el ciclo, aunque no
+   fuera la que tocaba. Lo que se salta queda pendiente y pasa al día siguiente:
+   si tocaba Cardio y haces Pull, mañana toca Cardio y después sigue Leg 1. */
+const esCardio = (n) => norm(n) === 'cardio';
+const idDeNombre = (n) => (esCardio(n) ? 'cardio' : (S.rutinas.find((r) => norm(r.nombre) === norm(n)) || {}).id);
+const nombreDeId = (id) => (id === 'cardio' ? 'Cardio' : (S.rutinas.find((r) => r.id === id) || {}).nombre || '');
+
+// Sesión hecha cada día (las pesas mandan sobre el cardio extra del mismo día)
+function sesionesHechas(desde, hasta) {
+  const m = {};
+  S.cardio.forEach((c) => { if (c.fecha >= desde && c.fecha < hasta && !m[c.fecha]) m[c.fecha] = 'Cardio'; });
+  S.series.forEach((r) => { if (r.fecha >= desde && r.fecha < hasta && (!m[r.fecha] || m[r.fecha] === 'Cardio')) m[r.fecha] = r.dia; });
+  return Object.keys(m).sort().map((f) => m[f]);
+}
+
+// Próximas sesiones pendientes, teniendo en cuenta lo hecho antes de la fecha `hasta`
+function proximas(n, hasta = hoy()) {
+  const C = S.ciclo;
+  if (!C.length) return [];
+  const L = C.length;
+  const usados = new Set();
+  let p = num(S.plan.pos) % L;
+  sesionesHechas(S.plan.inicio, hasta).forEach((nombre) => {
+    for (let i = p; i < p + L; i++) {
+      if (!usados.has(i) && norm(C[i % L]) === norm(nombre)) { usados.add(i); break; }
+    }
+    while (usados.has(p)) p++;
+  });
+  const out = [];
+  for (let i = p; out.length < n && i < p + L * 3; i++) if (!usados.has(i)) out.push(C[i % L]);
+  return out;
+}
+
+// Qué se ha hecho hoy (si se ha registrado algo)
+function sesionDeHoy() {
+  const h = hoy();
+  const r = S.series.find((x) => x.fecha === h);
+  if (r) return r.dia;
+  if (S.cardio.some((c) => c.fecha === h)) return 'Cardio';
+  return '';
+}
+
 function diaActual() {
   if (S.sesion.fecha === hoy()) {
     const d = S.rutinas.find((r) => r.id === S.sesion.diaId);
     if (d || S.sesion.diaId === 'cardio') return S.sesion.diaId;
   }
+  const hecho = sesionDeHoy();
+  if (hecho && idDeNombre(hecho)) return idDeNombre(hecho);
   return diaSugerido();
 }
 
 function diaSugerido() {
-  const h = hoy();
-  const previas = S.series.filter((r) => r.fecha < h);
-  if (!previas.length || !S.rutinas.length) return S.rutinas[0] ? S.rutinas[0].id : 'cardio';
-  const ultimaF = previas.reduce((m, r) => (r.fecha > m ? r.fecha : m), '');
-  const ultimoDia = previas.find((r) => r.fecha === ultimaF).dia;
-  const i = S.rutinas.findIndex((r) => norm(r.nombre) === norm(ultimoDia));
-  return S.rutinas[(i + 1) % S.rutinas.length].id;
+  const n = proximas(1)[0];
+  return (n && idDeNombre(n)) || (S.rutinas[0] ? S.rutinas[0].id : 'cardio');
 }
 
 /* ============ Sincronización con Google Sheets ============ */
@@ -149,7 +201,7 @@ function encolar(op) { S.cola.push(op); guardar(); sincronizar(false); }
 function encolarConfig() {
   S.rutinasAt = Date.now();
   S.cola = S.cola.filter((o) => o.op !== 'config');
-  encolar({ op: 'config', value: JSON.stringify({ at: S.rutinasAt, rutinas: S.rutinas }) });
+  encolar({ op: 'config', value: JSON.stringify({ at: S.rutinasAt, rutinas: S.rutinas, ciclo: S.ciclo, plan: S.plan }) });
 }
 
 async function api(body) {
@@ -177,7 +229,11 @@ async function sincronizar(pull = true) {
       if (j.data.config) {
         try {
           const c = JSON.parse(j.data.config);
-          if (c.at > S.rutinasAt && Array.isArray(c.rutinas)) { S.rutinas = c.rutinas; S.rutinasAt = c.at; }
+          if (c.at > S.rutinasAt && Array.isArray(c.rutinas)) {
+            S.rutinas = migrarNombres(c.rutinas); S.rutinasAt = c.at;
+            if (Array.isArray(c.ciclo)) S.ciclo = c.ciclo;
+            if (c.plan) S.plan = c.plan;
+          }
         } catch (_) { /* config dañada: se ignora */ }
       } else if (!S.cola.some((o) => o.op === 'config')) {
         encolarConfig(); // primera vez: sube las rutinas
@@ -293,8 +349,24 @@ function render() {
 function vHoy() {
   const h = hoy();
   const diaId = diaActual();
-  const chips = S.rutinas.map((r) => `<button class="chip ${r.id === diaId ? 'on' : ''}" data-act="dia" data-id="${r.id}">${esc(r.nombre)}</button>`).join('')
-    + `<button class="chip ${diaId === 'cardio' ? 'on' : ''}" data-act="dia" data-id="cardio">Solo cardio</button>`;
+  // chips en el orden del ciclo (y luego cualquier otra rutina)
+  const ids = [];
+  S.ciclo.forEach((n) => { const id = idDeNombre(n); if (id && !ids.includes(id)) ids.push(id); });
+  S.rutinas.forEach((r) => { if (!ids.includes(r.id)) ids.push(r.id); });
+  if (!ids.includes('cardio')) ids.push('cardio');
+  const chips = ids.map((id) => `<button class="chip ${id === diaId ? 'on' : ''}" data-act="dia" data-id="${id}">${esc(nombreDeId(id))}</button>`).join('');
+
+  // plan: qué tocaba hoy y qué viene después
+  const pend = proximas(6);
+  const elegido = nombreDeId(diaId);
+  const toca = pend[0] || '';
+  const resto = pend.slice();
+  const k = resto.findIndex((n) => norm(n) === norm(elegido));
+  if (k >= 0) resto.splice(k, 1);
+  const planHtml = toca ? `<div class="plan small">
+      ${norm(toca) === norm(elegido) ? `<span class="muted">Toca hoy según la rotación</span>`
+        : `<span>Hoy tocaba <b>${esc(toca)}</b>${k >= 0 ? ' · queda pendiente para el siguiente día' : ''}</span>`}
+      <span class="muted">Después: ${resto.slice(0, 3).map(esc).join(' → ')}</span></div>` : '';
 
   const cardioHoy = S.cardio.filter((c) => c.fecha === h);
   const bloqueCardio = `
@@ -339,6 +411,7 @@ function vHoy() {
       <h1>${dia ? esc(dia.nombre) : 'Día de cardio'}</h1>
     </header>
     <div class="chips">${chips}</div>
+    ${planHtml}
     ${cuerpo}
     <span class="sync"></span>`;
 }
@@ -543,7 +616,17 @@ function pintarGrafica() {
 function vRutinas() {
   return `
     <h1>Rutinas</h1>
-    <span class="small muted">El orden marca la rotación: la app te propone el día siguiente al último que entrenaste.</span>
+    <div class="card">
+      <h3>Rotación</h3>
+      <div class="row" style="flex-wrap:wrap;gap:6px">${S.ciclo.map((n, i) => `<span class="chip" style="min-height:0;padding:5px 10px;font-size:13px">${i + 1}. ${esc(n)}</span>`).join('')}</div>
+      <span class="small muted">Próximas: <b class="acc">${proximas(4, sesionDeHoy() ? fechaStr(new Date(Date.now() + 864e5)) : hoy()).map(esc).join(' → ')}</b></span>
+      <span class="small muted">Si un día haces otra sesión, la que tocaba queda pendiente y pasa al día siguiente; el resto del ciclo sigue igual.</span>
+      <label class="field"><span>Orden del ciclo (separado por comas)</span>
+        <input class="input" data-field="ciclo" value="${esc(S.ciclo.join(', '))}"></label>
+      <label class="field"><span>¿Se ha descuadrado? Indica qué toca hoy</span>
+        <select class="input" data-field="planHoy"><option value="">Elegir…</option>${S.ciclo.map((n, i) => `<option value="${i}">${i + 1}. ${esc(n)}</option>`).join('')}</select></label>
+    </div>
+    <span class="label">Rutinas</span>
     <div class="col">
       ${S.rutinas.map((r, i) => `
         <div class="ex" style="padding:10px 10px 10px 16px">
@@ -694,7 +777,10 @@ const A = {
   },
   rutBorrar() {
     if (!V.confirmar) { V.confirmar = true; render(); return; }
-    S.rutinas = S.rutinas.filter((r) => r.id !== V.id); encolarConfig();
+    const borrada = nombreDeId(V.id);
+    S.rutinas = S.rutinas.filter((r) => r.id !== V.id);
+    S.ciclo = S.ciclo.filter((n) => norm(n) !== norm(borrada));
+    encolarConfig();
     V = { view: 'rut' }; render();
   },
   exMover(d) { const r = rutina(); mover(r.ejercicios, r.ejercicios.findIndex((x) => x.id === d.ex), num(d.d)); encolarConfig(); render(); },
@@ -756,10 +842,29 @@ document.addEventListener('change', (ev) => {
   const f = el.dataset.field;
   if (!f) return;
   if (f === 'importar') { importar(el.files[0]); return; }
+  if (f === 'ciclo') {
+    const lista = el.value.split(',').map((x) => x.trim()).filter(Boolean);
+    const malos = lista.filter((n) => !idDeNombre(n));
+    if (!lista.length || malos.length) { toast(malos.length ? `No existe: ${malos.join(', ')}` : 'El ciclo está vacío'); el.value = S.ciclo.join(', '); return; }
+    S.ciclo = lista.map((n) => nombreDeId(idDeNombre(n)));
+    S.plan = { inicio: hoy(), pos: 0 };
+    encolarConfig(); toast('Ciclo guardado'); render(); return;
+  }
+  if (f === 'planHoy') {
+    if (el.value === '') return;
+    // hoy, antes de lo registrado hoy, toca la posición elegida
+    S.plan = { inicio: hoy(), pos: num(el.value) };
+    S.sesion = { fecha: '', diaId: '' };
+    encolarConfig(); toast(`Hoy toca ${S.ciclo[num(el.value)]}`); render(); return;
+  }
   const r = rutina();
   if (!r) return;
   const ex = el.dataset.ex && r.ejercicios.find((x) => x.id === el.dataset.ex);
-  if (f === 'rutNombre') r.nombre = el.value.trim() || r.nombre;
+  if (f === 'rutNombre') {
+    const viejo = r.nombre;
+    r.nombre = el.value.trim() || r.nombre;
+    S.ciclo = S.ciclo.map((n) => (norm(n) === norm(viejo) ? r.nombre : n));
+  }
   if (ex && f === 'exNombre') ex.nombre = el.value.trim() || ex.nombre;
   if (ex && f === 'exSeries') ex.series = Math.max(1, Math.round(num(el.value)));
   if (ex && f === 'exReps') ex.reps = Math.max(1, Math.round(num(el.value)));

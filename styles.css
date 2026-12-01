@@ -200,3 +200,6 @@ textarea.input { resize: vertical; min-height: 70px; }
 }
 .sync { font-size: 12px; color: var(--muted); }
 .sync.err { color: var(--warn); }
+
+.plan { display: flex; flex-direction: column; gap: 2px; padding: 10px 14px; border-radius: 14px; background: var(--card); border: 1px solid var(--line); }
+.plan b { color: var(--acc); }
