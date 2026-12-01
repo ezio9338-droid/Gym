@@ -123,6 +123,16 @@ function cargar() {
     try { real = JSON.parse(localStorage.getItem('gym-v1')) || {}; } catch (_) { real = {}; }
     s = { rutinas: real.rutinas, ciclo: real.ciclo, plan: real.plan, bloque: real.bloque, cfg: { paso: (real.cfg || {}).paso || 2.5, pantalla: true } };
   }
+  if (PRUEBA) {
+    // en prueba también se ven tus entrenos reales (para que las sugerencias de peso funcionen);
+    // lo que registres en prueba se queda aparte y no toca los reales
+    let real = {};
+    try { real = JSON.parse(localStorage.getItem('gym-v1')) || {}; } catch (_) { real = {}; }
+    const ids = new Set((s.series || []).map((r) => r.id));
+    s.series = (real.series || []).filter((r) => !ids.has(r.id)).concat(s.series || []);
+    const idsC = new Set((s.cardio || []).map((r) => r.id));
+    s.cardio = (real.cardio || []).filter((r) => !idsC.has(r.id)).concat(s.cardio || []);
+  }
   return {
     rutinas: migrarNombres(s.rutinas || rutinasPorDefecto()),
     rutinasAt: s.rutinasAt || 0,
