@@ -203,3 +203,8 @@ textarea.input { resize: vertical; min-height: 70px; }
 
 .plan { display: flex; flex-direction: column; gap: 2px; padding: 10px 14px; border-radius: 14px; background: var(--card); border: 1px solid var(--line); }
 .plan b { color: var(--acc); }
+
+.aviso { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--acc); background: rgba(198, 244, 50, 0.08); font-size: 14px; }
+.aviso b { color: var(--acc); }
+.aviso.suave { border-color: var(--line2); background: var(--card); }
+.btn:disabled { opacity: 0.6; }

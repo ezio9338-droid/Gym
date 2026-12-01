@@ -48,6 +48,8 @@ function rutinasPorDefecto() {
 function cicloPorDefecto() { return ['Push', 'Cardio', 'Pull', 'Leg 1', 'Push', 'Cardio', 'Pull', 'Leg 2']; }
 // Punto de partida del ciclo: el 1 de diciembre de 2026 tocaba Cardio (posición 1)
 function planPorDefecto() { return { inicio: '2026-12-01', pos: 1 }; }
+// Bloque: 8 ciclos de 4 sesiones. El 1-12-2026 ya iban 9 sesiones (ciclos 1 y 2 + el Push del 3º)
+function bloquePorDefecto() { return { inicio: '2026-12-01', previas: 9, ciclos: 8, porCiclo: 4 }; }
 
 const CARDIO_TIPOS = ['Cinta inclinada', 'Carrera normal', 'Series escalera', 'Escaleras + bici', 'Otro'];
 
@@ -89,10 +91,11 @@ function cargar() {
     rutinasAt: s.rutinasAt || 0,
     ciclo: s.ciclo || cicloPorDefecto(),
     plan: s.plan || planPorDefecto(),
+    bloque: s.bloque || bloquePorDefecto(),
     series: s.series || [],
     cardio: s.cardio || [],
     cola: s.cola || [],
-    cfg: Object.assign({ url: '', clave: '', paso: 2.5 }, s.cfg || {}),
+    cfg: Object.assign({ url: '', clave: '', paso: 2.5, pantalla: true }, s.cfg || {}),
     sesion: s.sesion || { fecha: '', diaId: '' },
     timer: s.timer || null,
   };
@@ -195,13 +198,36 @@ function diaSugerido() {
   return (n && idDeNombre(n)) || (S.rutinas[0] ? S.rutinas[0].id : 'cardio');
 }
 
+// Progreso del bloque de 8 ciclos: cada día entrenado cuenta como una sesión
+const manana = () => fechaStr(new Date(Date.now() + 864e5));
+function progresoBloque() {
+  const B = S.bloque;
+  const total = B.ciclos * B.porCiclo;
+  const antesHoy = num(B.previas) + sesionesHechas(B.inicio, hoy()).length;
+  const conHoy = num(B.previas) + sesionesHechas(B.inicio, manana()).length;
+  return {
+    total, ciclos: B.ciclos, antesHoy, hechas: conHoy,
+    ciclo: Math.min(B.ciclos, Math.floor(antesHoy / B.porCiclo) + 1),
+    restantes: Math.max(0, total - conHoy),
+    terminado: conHoy >= total,
+  };
+}
+
+function avisoBloque() {
+  const b = progresoBloque();
+  if (b.terminado) return `<div class="aviso"><b>Bloque terminado</b><span>Has completado los ${b.ciclos} ciclos. Toca cambiar de rutina: ajusta ejercicios, series y descansos en Rutinas y pulsa «Empezar nuevo bloque».</span></div>`;
+  if (b.ciclo >= b.ciclos) return `<div class="aviso"><b>Último ciclo (${b.ciclo} de ${b.ciclos})</b><span>Quedan ${b.restantes} sesiones. Ve preparando la nueva rutina.</span></div>`;
+  if (b.ciclo === b.ciclos - 1) return `<div class="aviso suave"><b>Ciclo ${b.ciclo} de ${b.ciclos}</b><span>El bloque termina en ${b.restantes} sesiones.</span></div>`;
+  return '';
+}
+
 /* ============ Sincronización con Google Sheets ============ */
 function encolar(op) { S.cola.push(op); guardar(); sincronizar(false); }
 
 function encolarConfig() {
   S.rutinasAt = Date.now();
   S.cola = S.cola.filter((o) => o.op !== 'config');
-  encolar({ op: 'config', value: JSON.stringify({ at: S.rutinasAt, rutinas: S.rutinas, ciclo: S.ciclo, plan: S.plan }) });
+  encolar({ op: 'config', value: JSON.stringify({ at: S.rutinasAt, rutinas: S.rutinas, ciclo: S.ciclo, plan: S.plan, bloque: S.bloque }) });
 }
 
 async function api(body) {
@@ -233,6 +259,7 @@ async function sincronizar(pull = true) {
             S.rutinas = migrarNombres(c.rutinas); S.rutinasAt = c.at;
             if (Array.isArray(c.ciclo)) S.ciclo = c.ciclo;
             if (c.plan) S.plan = c.plan;
+            if (c.bloque) S.bloque = c.bloque;
           }
         } catch (_) { /* config dañada: se ignora */ }
       } else if (!S.cola.some((o) => o.op === 'config')) {
@@ -278,17 +305,19 @@ let tick = null;
 
 function desbloquearAudio() {
   try {
+    // iOS 17+: que suene aunque el móvil esté en silencio
+    if (navigator.audioSession) navigator.audioSession.type = 'playback';
     audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
     if (audioCtx.state === 'suspended') audioCtx.resume();
   } catch (_) { /* sin audio */ }
 }
 
-function pitido() {
+function pitido(tiempos = [0, 0.25, 0.5], frec = 880) {
   if (!audioCtx) return;
-  [0, 0.25, 0.5].forEach((t) => {
+  tiempos.forEach((t) => {
     const o = audioCtx.createOscillator();
     const g = audioCtx.createGain();
-    o.frequency.value = 880;
+    o.frequency.value = frec;
     g.gain.setValueAtTime(0.25, audioCtx.currentTime + t);
     g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + t + 0.18);
     o.connect(g).connect(audioCtx.destination);
@@ -297,12 +326,49 @@ function pitido() {
   });
 }
 
+let finT = null;
 function iniciarDescanso(seg, siguiente) {
+  clearTimeout(finT);
   if (!seg) { S.timer = null; guardar(); pintarTimer(); return; }
-  S.timer = { fin: Date.now() + seg * 1000, total: seg, siguiente: siguiente || '', avisado: false };
+  S.timer = { fin: Date.now() + seg * 1000, total: seg, siguiente: siguiente || '', avisado: false, bip: 4 };
   guardar();
   pintarTimer();
+  programarFin();
 }
+function programarFin() {
+  clearTimeout(finT);
+  if (S.timer && !S.timer.avisado) finT = setTimeout(avisarFin, Math.max(0, S.timer.fin - Date.now()));
+}
+
+// Fin del descanso: pitido, vibración y, si la app está en segundo plano, notificación
+function avisarFin() {
+  if (!S.timer || S.timer.avisado) return;
+  S.timer.avisado = true; guardar();
+  pitido();
+  if (navigator.vibrate) navigator.vibrate([300, 150, 300]);
+  if (document.hidden && 'Notification' in window && Notification.permission === 'granted' && navigator.serviceWorker) {
+    navigator.serviceWorker.ready.then((r) => r.showNotification('Descanso terminado', {
+      body: S.timer && S.timer.siguiente ? `Siguiente: ${S.timer.siguiente}` : '¡A por la siguiente serie!',
+      tag: 'descanso', renotify: true, vibrate: [300, 150, 300], icon: 'icons/icon-192.png',
+    })).catch(() => {});
+  }
+}
+
+// Pantalla encendida mientras entrenas (así el temporizador siempre suena)
+let wakeLock = null;
+let soltarT = null;
+async function mantenerPantalla() {
+  if (!S.cfg.pantalla || !('wakeLock' in navigator) || document.hidden) return;
+  try {
+    if (!wakeLock) {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    }
+  } catch (_) { /* no disponible */ }
+  clearTimeout(soltarT);
+  soltarT = setTimeout(soltarPantalla, 20 * 60 * 1000); // se apaga tras 20 min sin registrar nada
+}
+function soltarPantalla() { clearTimeout(soltarT); soltarT = null; if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; } }
 
 function pintarTimer() {
   const bar = $('#restbar');
@@ -312,12 +378,12 @@ function pintarTimer() {
   const paso = () => {
     if (!S.timer) { bar.hidden = true; clearInterval(tick); return; }
     const resta = (S.timer.fin - Date.now()) / 1000;
+    if (resta > 0 && resta <= 3 && S.timer.bip > Math.ceil(resta)) {
+      S.timer.bip = Math.ceil(resta);
+      pitido([0], 660); // cuenta atrás 3-2-1
+    }
     if (resta <= 0) {
-      if (!S.timer.avisado) {
-        S.timer.avisado = true; guardar();
-        pitido();
-        if (navigator.vibrate) navigator.vibrate([300, 150, 300]);
-      }
+      avisarFin();
       bar.className = 'fin';
       bar.innerHTML = `<div class="in"><span class="time">0:00</span><span class="lbl">¡A por la siguiente!${S.timer.siguiente ? ' · ' + esc(S.timer.siguiente) : ''}</span><button data-act="timerStop">OK</button></div>`;
       if (resta < -20) { S.timer = null; guardar(); bar.hidden = true; clearInterval(tick); }
@@ -358,6 +424,7 @@ function vHoy() {
 
   // plan: qué tocaba hoy y qué viene después
   const pend = proximas(6);
+  const pb = progresoBloque();
   const elegido = nombreDeId(diaId);
   const toca = pend[0] || '';
   const resto = pend.slice();
@@ -366,7 +433,8 @@ function vHoy() {
   const planHtml = toca ? `<div class="plan small">
       ${norm(toca) === norm(elegido) ? `<span class="muted">Toca hoy según la rotación</span>`
         : `<span>Hoy tocaba <b>${esc(toca)}</b>${k >= 0 ? ' · queda pendiente para el siguiente día' : ''}</span>`}
-      <span class="muted">Después: ${resto.slice(0, 3).map(esc).join(' → ')}</span></div>` : '';
+      <span class="muted">Después: ${resto.slice(0, 3).map(esc).join(' → ')}</span>
+      <span class="muted">Ciclo ${pb.ciclo} de ${pb.ciclos} · sesión ${Math.min(pb.antesHoy + 1, pb.total)} de ${pb.total}</span></div>` : '';
 
   const cardioHoy = S.cardio.filter((c) => c.fecha === h);
   const bloqueCardio = `
@@ -410,6 +478,7 @@ function vHoy() {
       <span class="small muted">${fechaLarga(h)}</span>
       <h1>${dia ? esc(dia.nombre) : 'Día de cardio'}</h1>
     </header>
+    ${avisoBloque()}
     <div class="chips">${chips}</div>
     ${planHtml}
     ${cuerpo}
@@ -616,6 +685,17 @@ function pintarGrafica() {
 function vRutinas() {
   return `
     <h1>Rutinas</h1>
+    ${(() => { const b = progresoBloque(); return `<div class="card">
+      <div class="between"><h3>Bloque</h3><span class="small muted">${b.hechas}/${b.total} sesiones</span></div>
+      <span>Ciclo <b class="acc">${b.ciclo}</b> de ${b.ciclos}${b.terminado ? ' · terminado' : ''}</span>
+      <div class="bars">${Array.from({ length: b.ciclos }, (_, i) => `<i class="${i < Math.floor(b.hechas / S.bloque.porCiclo) ? 'on' : ''}"></i>`).join('')}</div>
+      <span class="small muted">Cuando entres en el último ciclo verás un aviso en Hoy para preparar la nueva rutina.</span>
+      <div class="grid3" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+        <label class="field"><span>Ciclos del bloque</span><input class="input" type="number" inputmode="numeric" data-field="bloqueCiclos" value="${b.ciclos}"></label>
+        <label class="field"><span>Sesiones hechas antes de hoy</span><input class="input" type="number" inputmode="numeric" data-field="bloquePrevias" value="${b.antesHoy}"></label>
+      </div>
+      <button class="btn ${b.terminado ? '' : 'ghost'} sm" data-act="nuevoBloque">${V.confirmarBloque ? 'Pulsa otra vez: empieza de cero en Push' : 'Empezar nuevo bloque'}</button>
+    </div>`; })()}
     <div class="card">
       <h3>Rotación</h3>
       <div class="row" style="flex-wrap:wrap;gap:6px">${S.ciclo.map((n, i) => `<span class="chip" style="min-height:0;padding:5px 10px;font-size:13px">${i + 1}. ${esc(n)}</span>`).join('')}</div>
@@ -682,6 +762,14 @@ function vAjustes() {
       <span class="sync"></span>
     </div>
     <div class="card">
+      <h3>Avisos del descanso</h3>
+      <span class="small muted">Con la app abierta, el descanso pita (también en silencio), hace cuenta atrás 3-2-1 y vibra en Android.</span>
+      <button class="btn ghost sm" data-act="pantalla">Mantener la pantalla encendida mientras entrenas: ${S.cfg.pantalla ? 'Sí' : 'No'}</button>
+      ${'Notification' in window
+        ? `<button class="btn ghost sm" data-act="notif" ${Notification.permission === 'granted' ? 'disabled' : ''}>${Notification.permission === 'granted' ? 'Notificaciones activadas ✓' : Notification.permission === 'denied' ? 'Notificaciones bloqueadas (actívalas en los ajustes del móvil)' : 'Activar notificaciones'}</button>`
+        : `<span class="small muted">Este navegador no permite notificaciones. En iPhone, instala la app en la pantalla de inicio y ábrela desde ahí.</span>`}
+    </div>
+    <div class="card">
       <h3>Entreno</h3>
       <label class="field"><span>Incremento de peso de los botones +/− (kg)</span><input class="input" id="cfgPaso" type="number" inputmode="decimal" step="any" value="${S.cfg.paso}"></label>
       <button class="btn ghost sm" data-act="cfgPaso">Guardar incremento</button>
@@ -721,6 +809,7 @@ const A = {
   },
   guardarSerie() {
     desbloquearAudio();
+    mantenerPantalla();
     leerDraft();
     const dia = S.rutinas.find((r) => r.id === V.dia);
     const ex = dia.ejercicios.find((x) => x.id === V.ej);
@@ -792,6 +881,20 @@ const A = {
     guardar();
     sincronizar(true).then(() => toast(/Sin /.test(estadoSync) ? 'No se pudo conectar' : 'Conectado ✓'));
   },
+  pantalla() { S.cfg.pantalla = !S.cfg.pantalla; guardar(); if (!S.cfg.pantalla) soltarPantalla(); render(); },
+  notif() {
+    desbloquearAudio();
+    Notification.requestPermission().then((p) => { toast(p === 'granted' ? 'Notificaciones activadas' : 'No se han activado'); render(); });
+  },
+  nuevoBloque() {
+    if (!V.confirmarBloque) { V.confirmarBloque = true; render(); return; }
+    const inicio = sesionDeHoy() ? manana() : hoy();
+    S.bloque = Object.assign({}, S.bloque, { inicio, previas: 0 });
+    S.plan = { inicio, pos: 0 };
+    S.sesion = { fecha: '', diaId: '' };
+    V.confirmarBloque = false;
+    encolarConfig(); toast('Nuevo bloque: ciclo 1'); render();
+  },
   cfgPaso() { S.cfg.paso = num($('#cfgPaso').value) || 2.5; guardar(); toast('Guardado'); },
   exportar() {
     const blob = new Blob([JSON.stringify({ rutinas: S.rutinas, series: S.series, cardio: S.cardio }, null, 1)], { type: 'application/json' });
@@ -850,6 +953,11 @@ document.addEventListener('change', (ev) => {
     S.plan = { inicio: hoy(), pos: 0 };
     encolarConfig(); toast('Ciclo guardado'); render(); return;
   }
+  if (f === 'bloqueCiclos') { S.bloque.ciclos = Math.max(1, Math.round(num(el.value))); encolarConfig(); render(); return; }
+  if (f === 'bloquePrevias') {
+    S.bloque = Object.assign({}, S.bloque, { inicio: hoy(), previas: Math.max(0, Math.round(num(el.value))) });
+    encolarConfig(); render(); return;
+  }
   if (f === 'planHoy') {
     if (el.value === '') return;
     // hoy, antes de lo registrado hoy, toca la posición elegida
@@ -891,10 +999,16 @@ function importar(file) {
 }
 
 window.addEventListener('online', () => sincronizar(false));
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { pintarTimer(); sincronizar(true); } });
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) {
+    pintarTimer(); programarFin(); sincronizar(true);
+    if (wakeLock === null && soltarT) mantenerPantalla(); // el sistema la suelta al salir de la app
+  }
+});
 
 /* ============ Arranque ============ */
 render();
 pintarTimer();
+programarFin();
 sincronizar(true);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

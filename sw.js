@@ -1,6 +1,6 @@
 // Service worker: la app funciona sin conexión.
 // Sube la versión cuando cambies archivos para que el móvil coja la nueva.
-const VERSION = 'gym-v2';
+const VERSION = 'gym-v3';
 const ARCHIVOS = ['./', 'index.html', 'styles.css', 'app.js', 'manifest.json', 'icons/icon-192.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {
@@ -38,4 +38,13 @@ self.addEventListener('fetch', (e) => {
       }))
     );
   }
+});
+
+// Al tocar la notificación del descanso, vuelve a la app
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((cs) => {
+    if (cs.length) return cs[0].focus();
+    return self.clients.openWindow('./');
+  }));
 });
