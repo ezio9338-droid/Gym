@@ -159,13 +159,20 @@ function resumenSeries(series) {
   return series.map((r) => `${fmt(r.peso)}×${num(r.reps)}`).join(' · ');
 }
 
-// Sugerencia de progresión: si la última vez completaste todo, sube peso
-function sugerencia(ex) {
+// Sugerencia serie a serie. Cada serie se hace con el máximo peso que permite llegar
+// justo a las repeticiones objetivo (lo normal es que el peso baje de una serie a otra).
+// Se compara con la MISMA serie de la última sesión:
+//   hiciste más repes que el objetivo → sube; menos → baja; justo → repite.
+function sugerenciaSerie(ex, n) {
   const u = ultimaSesion(ex.nombre);
-  if (!u) return null;
-  const max = Math.max(...u.series.map((r) => num(r.peso)));
-  const completo = u.series.length >= ex.series && u.series.every((r) => num(r.reps) >= ex.reps);
-  return completo ? { peso: max + num(S.cfg.paso), sube: true } : { peso: max, sube: false };
+  const ref = u && (u.series.find((r) => num(r.serie) === n) || u.series[n - 1]);
+  if (!ref) return null;
+  const p = num(ref.peso);
+  const r = num(ref.reps);
+  const paso = num(S.cfg.paso);
+  if (r > ex.reps) return { peso: p + paso, ref, accion: 'sube' };
+  if (r < ex.reps) return { peso: Math.max(0, p - paso), ref, accion: 'baja' };
+  return { peso: p, ref, accion: 'repite' };
 }
 
 /* ---- Rotación ----
@@ -519,16 +526,13 @@ function vEjercicio() {
   const h = hoy();
   const hechas = seriesDe(ex.nombre, h);
   const u = ultimaSesion(ex.nombre);
-  const sug = sugerencia(ex);
   const nSig = hechas.reduce((m, r) => Math.max(m, num(r.serie)), 0) + 1;
+  const sug = sugerenciaSerie(ex, nSig);
 
   if (!draft || draft.ej !== ex.id) {
-    const ref = (u && u.series[hechas.length]) || hechas[hechas.length - 1];
-    draft = {
-      ej: ex.id,
-      peso: hechas.length ? num(hechas[hechas.length - 1].peso) : sug ? sug.peso : ref ? num(ref.peso) : 0,
-      reps: ref ? num(ref.reps) : ex.reps,
-    };
+    // peso: el sugerido para esta serie; si no hay referencia, el de la serie anterior de hoy
+    const prev = hechas[hechas.length - 1];
+    draft = { ej: ex.id, peso: sug ? sug.peso : prev ? num(prev.peso) : 0, reps: ex.reps };
   }
 
   const idx = dia.ejercicios.indexOf(ex);
@@ -552,7 +556,7 @@ function vEjercicio() {
     <div class="col" style="gap:6px">
       <h1 class="h-ej">${esc(ex.nombre)}</h1>
       <span class="mono small muted">${u ? `ÚLT ${fechaMono(u.fecha)}: ${resumenSeries(u.series).toUpperCase()}` : 'PRIMERA VEZ: APUNTA TU PESO DE REFERENCIA'}</span>
-      ${sug && sug.sube && !hechas.length ? `<span class="hint">LA ÚLTIMA VEZ LO COMPLETASTE TODO → PRUEBA CON ${fmt(sug.peso)} KG</span>` : ''}
+      ${sug ? `<span class="hint">S${nSig} ÚLT: ${fmt(sug.ref.peso)}×${num(sug.ref.reps)} → ${sug.accion === 'sube' ? `SUBE A ${fmt(sug.peso)} KG` : sug.accion === 'baja' ? `BAJA A ${fmt(sug.peso)} KG` : `REPITE ${fmt(sug.peso)} KG`}</span>` : ''}
     </div>
     ${ex.nota ? `<details class="tec"><summary>Técnica</summary><p>${esc(ex.nota)}</p></details>` : ''}
     <div class="hierro">
@@ -876,6 +880,7 @@ const A = {
       toast(`Superserie → ${sig.nombre}`);
     } else {
       encolar({ op: 'add', hoja: 'Series', row });
+      draft = null;
       const terminado = n >= ex.series;
       iniciarDescanso(ex.descanso, terminado && sig ? sig.nombre : '');
       // vuelve al primero de la superserie si lo hay
@@ -1045,6 +1050,11 @@ function importar(file) {
   };
   rd.readAsText(file);
 }
+
+// Sin zoom: iOS ignora user-scalable=no, así que se bloquea el pellizco
+['gesturestart', 'gesturechange', 'gestureend'].forEach((t) => document.addEventListener(t, (e) => e.preventDefault(), { passive: false }));
+document.addEventListener('touchmove', (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+// (el doble toque lo anula touch-action: manipulation en el CSS, sin bloquear toques rápidos en +/−)
 
 window.addEventListener('online', () => sincronizar(false));
 document.addEventListener('visibilitychange', () => {

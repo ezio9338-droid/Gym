@@ -16,6 +16,10 @@
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; background: var(--bg); color: var(--ink); }
+/* comportamiento de app: sin zoom por doble toque ni selección accidental de texto */
+html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+input, textarea, select { -webkit-user-select: text; user-select: text; font-size: 16px; } /* 16px evita el zoom de iOS al enfocar */
 body {
   font-family: Archivo, system-ui, -apple-system, sans-serif;
   font-size: 15px;

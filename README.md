@@ -38,7 +38,7 @@ La hoja creará sola las pestañas `Series`, `Cardio` y `Config`.
 - **Bloque:** 8 ciclos de 8 sesiones (cada ciclo va de Push a Leg 2). En el ciclo 7 y en el último aparece un aviso en Hoy, y al terminar te pide cambiar de rutina («Empezar nuevo bloque» en Rutinas).
 - **Descanso:** pitido (también con el móvil en silencio, iOS 17+), cuenta atrás 3-2-1, vibración en Android y pantalla encendida mientras entrenas. Con notificaciones activadas, avisa también si la app está en segundo plano (fiable en Android; en iPhone, solo con la app instalada y no siempre).
 - **Rotación:** en Rutinas puedes cambiar el orden del ciclo o, si se descuadra, indicar qué toca hoy.
-- **Ejercicio:** muestra lo que hiciste la última vez, sugiere subir peso si completaste todo y lanza el descanso al guardar cada serie.
+- **Ejercicio:** cada serie se compara con la misma serie de la última sesión: si hiciste más repeticiones que el objetivo sugiere subir, si hiciste menos sugiere bajar y si llegaste justo, repetir. Al guardar cada serie salta el descanso.
 - **Superseries:** un ejercicio con descanso 0 te lleva directo al siguiente y vuelve después del descanso.
 - **Rutinas:** edita días, ejercicios, series, repeticiones, descansos y notas de técnica. Se guardan también en la hoja.
 - **Historial:** calendario de las últimas 12 semanas, gráfica de progreso por ejercicio y sesiones recientes.
