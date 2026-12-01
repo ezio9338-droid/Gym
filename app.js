@@ -487,7 +487,7 @@ function vHoy() {
   const k = resto.findIndex((n) => norm(n) === norm(elegido));
   if (k >= 0) resto.splice(k, 1);
   const planHtml = toca ? `
-      <div class="tags"><span class="on">Hoy ${esc(elegido)}</span>${resto.slice(0, 2).map((n, i) => `<span>${i === 0 ? 'Mañ ' : ''}${esc(n)}</span>`).join('')}</div>
+      <div class="tags"><span class="on">Hoy ${esc(elegido)}</span>${resto.slice(0, 2).map((n, i) => `<span>${i === 0 ? 'Mañana ' : ''}${esc(n)}</span>`).join('')}</div>
       ${norm(toca) !== norm(elegido) ? `<span class="small muted">Tocaba ${esc(toca)}${k >= 0 ? ': pasa al siguiente día' : ''}</span>` : ''}` : '';
 
   const cardioHoy = S.cardio.filter((c) => c.fecha === h);
