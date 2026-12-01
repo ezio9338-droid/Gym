@@ -121,7 +121,7 @@ function cargar() {
     // primera vez en modo prueba: copia rutinas, rotación y bloque reales, sin entrenos ni conexión
     let real = {};
     try { real = JSON.parse(localStorage.getItem('gym-v1')) || {}; } catch (_) { real = {}; }
-    s = { rutinas: real.rutinas, ciclo: real.ciclo, plan: real.plan, bloque: real.bloque, cfg: { paso: (real.cfg || {}).paso || 2.5, pantalla: true } };
+    s = { rutinas: real.rutinas, ciclo: real.ciclo, plan: real.plan, bloque: real.bloque, cfg: { paso: (real.cfg || {}).paso || 2.5, pantalla: true, ntfy: (real.cfg || {}).ntfy || '' } };
   }
   if (PRUEBA) {
     // en prueba también se ven tus entrenos reales (para que las sugerencias de peso funcionen);
@@ -142,7 +142,7 @@ function cargar() {
     series: s.series || [],
     cardio: s.cardio || [],
     cola: s.cola || [],
-    cfg: Object.assign({ url: '', clave: '', paso: 2.5, pantalla: true }, s.cfg || {}),
+    cfg: Object.assign({ url: '', clave: '', paso: 2.5, pantalla: true, ntfy: '' }, s.cfg || {}),
     sesion: s.sesion || { fecha: '', diaId: '' },
     timer: s.timer || null,
   };
@@ -382,13 +382,38 @@ function pitido(tiempos = [0, 0.25, 0.5], frec = 880) {
 }
 
 let finT = null;
+/* ---- Aviso con el móvil bloqueado (iPhone) ----
+   Una web no puede avisar con la pantalla bloqueada en iOS. Se programa el aviso en
+   ntfy.sh (servicio gratuito) y la app ntfy del iPhone lo muestra a su hora.
+   Se usa siempre el mismo identificador («descanso»): al reprogramar se sustituye
+   y al saltar el descanso se borra. El tema es aleatorio y solo vive en este móvil. */
+const NTFY = 'https://ntfy.sh/';
+const ntfyUrl = (extra = '') => `${NTFY}${encodeURIComponent(S.cfg.ntfy)}/descanso${extra}`;
+function ntfyProgramar() {
+  if (!S.cfg.ntfy || !S.timer) return;
+  const at = Math.round(S.timer.fin / 1000);
+  if (at - Date.now() / 1000 < 10) { ntfyCancelar(); return; } // ntfy necesita al menos 10 s
+  const q = new URLSearchParams({ at: String(at), title: 'Descanso terminado', priority: '5', tags: 'stopwatch' });
+  fetch(`${ntfyUrl()}?${q}`, { method: 'POST', mode: 'no-cors', body: S.timer.siguiente ? `Siguiente: ${S.timer.siguiente}` : 'A por la siguiente serie' }).catch(() => {});
+  S.timer.ntfy = true;
+  guardar();
+}
+function ntfyCancelar() {
+  if (!S.cfg.ntfy || !S.timer || !S.timer.ntfy) return;
+  S.timer.ntfy = false;
+  guardar();
+  fetch(ntfyUrl('/delete'), { mode: 'no-cors' }).catch(() => {});
+}
+
 function iniciarDescanso(seg, siguiente) {
   clearTimeout(finT);
+  if (S.timer) ntfyCancelar();
   if (!seg) { S.timer = null; guardar(); pintarTimer(); return; }
   S.timer = { fin: Date.now() + seg * 1000, total: seg, siguiente: siguiente || '', avisado: false, bip: 4 };
   guardar();
   pintarTimer();
   programarFin();
+  ntfyProgramar();
 }
 function programarFin() {
   clearTimeout(finT);
@@ -433,6 +458,8 @@ function pintarTimer() {
   const paso = () => {
     if (!S.timer) { bar.hidden = true; clearInterval(tick); return; }
     const resta = (S.timer.fin - Date.now()) / 1000;
+    // con la app a la vista ya avisa ella: se anula el aviso de ntfy para no duplicarlo
+    if (resta <= 2.5 && S.timer.ntfy && !document.hidden) ntfyCancelar();
     if (resta > 0 && resta <= 3 && S.timer.bip > Math.ceil(resta)) {
       S.timer.bip = Math.ceil(resta);
       pitido([0], 660); // cuenta atrás 3-2-1
@@ -833,6 +860,22 @@ function vAjustes() {
         : `<span class="small muted">Este navegador no permite notificaciones. En iPhone, instala la app en la pantalla de inicio y ábrela desde ahí.</span>`}
     </div>
     <div class="card">
+      <h3>Aviso con el móvil bloqueado</h3>
+      <span class="small muted">El iPhone no deja que una web suene con la pantalla bloqueada. Para eso se usa la app gratuita <b>ntfy</b>: la app programa el aviso y ntfy te lo manda a su hora como notificación.</span>
+      ${S.cfg.ntfy ? `
+        <span class="label">Tu tema privado</span>
+        <div class="row"><span class="mono grow" style="word-break:break-all;background:var(--bg);padding:10px">${esc(S.cfg.ntfy)}</span><button class="btn ghost sm" style="width:auto;padding:0 14px" data-act="ntfyCopiar">Copiar</button></div>
+        <ol class="small" style="margin:0;padding-left:18px;line-height:1.5">
+          <li>Instala <b>ntfy</b> desde la App Store.</li>
+          <li>En ntfy pulsa <b>+</b>, pega el tema y pulsa <b>Subscribe</b> (servidor ntfy.sh, el de por defecto).</li>
+          <li>Permite las notificaciones cuando te lo pida.</li>
+          <li>Pulsa «Probar aviso», bloquea el móvil y espera 10 s.</li>
+        </ol>
+        <button class="btn sm" data-act="ntfyProbar">Probar aviso</button>
+        <button class="btn danger sm" data-act="ntfyDesactivar">Desactivar</button>`
+      : `<button class="btn sm" data-act="ntfyActivar">Activar aviso con el móvil bloqueado</button>`}
+    </div>
+    <div class="card">
       <h3>Entreno</h3>
       <label class="field"><span>Incremento de peso de los botones +/− (kg)</span><input class="input" id="cfgPaso" type="number" inputmode="decimal" step="any" value="${S.cfg.paso}"></label>
       <button class="btn ghost sm" data-act="cfgPaso">Guardar incremento</button>
@@ -933,8 +976,28 @@ const A = {
     toast('Cardio guardado ✓');
     render();
   },
-  timerAdd(d) { if (S.timer) { S.timer.fin += num(d.s) * 1000; S.timer.total = Math.max(1, S.timer.total + num(d.s)); guardar(); pintarTimer(); } },
-  timerStop() { S.timer = null; guardar(); pintarTimer(); },
+  timerAdd(d) {
+    if (!S.timer) return;
+    S.timer.fin += num(d.s) * 1000; S.timer.total = Math.max(1, S.timer.total + num(d.s));
+    guardar(); pintarTimer(); programarFin(); ntfyProgramar();
+  },
+  timerStop() { ntfyCancelar(); S.timer = null; guardar(); pintarTimer(); },
+  ntfyActivar() {
+    const abc = 'abcdefghijkmnpqrstuvwxyz23456789';
+    const rnd = crypto.getRandomValues(new Uint8Array(20));
+    S.cfg.ntfy = 'gym-' + Array.from(rnd, (b) => abc[b % abc.length]).join('');
+    guardar(); render();
+  },
+  ntfyDesactivar() { ntfyCancelar(); S.cfg.ntfy = ''; guardar(); render(); },
+  ntfyCopiar() {
+    (navigator.clipboard ? navigator.clipboard.writeText(S.cfg.ntfy) : Promise.reject())
+      .then(() => toast('Tema copiado')).catch(() => toast('Cópialo a mano'));
+  },
+  ntfyProbar() {
+    const q = new URLSearchParams({ in: '10s', title: 'Prueba de aviso', priority: '5', tags: 'stopwatch' });
+    fetch(`${NTFY}${encodeURIComponent(S.cfg.ntfy)}?${q}`, { method: 'POST', mode: 'no-cors', body: 'Si ves esto con el móvil bloqueado, funciona' })
+      .then(() => toast('Enviado: bloquea el móvil, llega en 10 s')).catch(() => toast('No se pudo enviar'));
+  },
   graf() { /* gestionado en change */ },
   rutEdit(d) { V = { view: 'rutEdit', id: d.id }; render(); window.scrollTo(0, 0); },
   rutMover(d) { mover(S.rutinas, S.rutinas.findIndex((r) => r.id === d.id), num(d.d)); encolarConfig(); render(); },
