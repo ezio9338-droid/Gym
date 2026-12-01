@@ -468,8 +468,9 @@ function pintarTimer() {
     if (resta <= 0) {
       avisarFin();
       bar.className = 'fin';
-      bar.innerHTML = `<div class="in"><span class="time">0:00</span><span class="lbl">¡A por la siguiente!${S.timer.siguiente ? ' · ' + esc(S.timer.siguiente) : ''}</span><button data-act="timerStop">OK</button></div>`;
-      if (resta < -20) { S.timer = null; guardar(); bar.hidden = true; clearInterval(tick); }
+      // tras el final cuenta hacia arriba (+0:07): así se ve cuánto tiempo ha pasado desde que acabó
+      bar.innerHTML = `<div class="in"><span class="time">+${mmss(Math.floor(-resta))}</span><span class="lbl">¡A por la siguiente!${S.timer.siguiente ? ' · ' + esc(S.timer.siguiente) : ''}</span><button data-act="timerStop">OK</button></div>`;
+      if (resta < -120) { S.timer = null; guardar(); bar.hidden = true; clearInterval(tick); }
       return;
     }
     bar.className = '';
