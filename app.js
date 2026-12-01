@@ -78,6 +78,32 @@ const mmss = (s) => `${Math.floor(s / 60)}:${pad(Math.max(0, Math.floor(s % 60))
 const e1rm = (peso, reps) => peso * (1 + reps / 30);
 const norm = (s) => String(s).trim().toLowerCase();
 
+const pad2 = (n) => String(n).padStart(2, '0');
+const fechaMono = (f) => {
+  const [y, m, d] = f.split('-').map(Number);
+  const dia = new Date(y, m - 1, d).toLocaleDateString('es-ES', { weekday: 'short' }).replace('.', '').toUpperCase();
+  return `${pad2(d)}.${pad2(m)} · ${dia}`;
+};
+const ICON = {
+  heart: '<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square" aria-hidden="true"><path d="M12 20 3.5 11.5a4.6 4.6 0 0 1 6.5-6.5L12 7l2-2a4.6 4.6 0 0 1 6.5 6.5Z"/></svg>',
+  arrow: '<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="square" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg>',
+  check: '<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="square" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg>',
+  back: '<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="square" aria-hidden="true" style="width:18px;height:18px"><path d="M15 5 8 12l7 7"/></svg>',
+};
+
+// Pila de placas de máquina: bloques de 5 kg alrededor del peso elegido
+function pilaHtml(peso) {
+  const p = num(peso);
+  const sel = Math.floor(p / 5) * 5;
+  const top = Math.max(60, Math.ceil((p + 20) / 5) * 5);
+  let h = '';
+  for (let v = top; v > top - 60 && v > 0; v -= 5) {
+    const cls = v === sel ? 'cur' : v < sel ? 'sel' : '';
+    h += `<i class="${cls}">${v}${v === sel && p !== sel ? '+' + fmt(p - sel) : ''}${v === sel ? ' ◀' : ''}</i>`;
+  }
+  return h;
+}
+
 /* ============ Estado ============ */
 const KEY = 'gym-v1';
 let S = cargar();
@@ -433,18 +459,16 @@ function vHoy() {
   const resto = pend.slice();
   const k = resto.findIndex((n) => norm(n) === norm(elegido));
   if (k >= 0) resto.splice(k, 1);
-  const planHtml = toca ? `<div class="plan small">
-      ${norm(toca) === norm(elegido) ? `<span class="muted">Toca hoy según la rotación</span>`
-        : `<span>Hoy tocaba <b>${esc(toca)}</b>${k >= 0 ? ' · queda pendiente para el siguiente día' : ''}</span>`}
-      <span class="muted">Después: ${resto.slice(0, 3).map(esc).join(' → ')}</span>
-      <span class="muted">Ciclo ${pb.ciclo} de ${pb.ciclos} · sesión ${Math.min(pb.antesHoy + 1, pb.total)} de ${pb.total}</span></div>` : '';
+  const planHtml = toca ? `
+      <div class="tags"><span class="on">Hoy ${esc(elegido)}</span>${resto.slice(0, 2).map((n, i) => `<span>${i === 0 ? 'Mañ ' : ''}${esc(n)}</span>`).join('')}</div>
+      ${norm(toca) !== norm(elegido) ? `<span class="small muted">Tocaba ${esc(toca)}${k >= 0 ? ': pasa al siguiente día' : ''}</span>` : ''}` : '';
 
   const cardioHoy = S.cardio.filter((c) => c.fecha === h);
   const bloqueCardio = `
     <button class="ex" data-act="go" data-v="cardio">
-      <span class="n">♥</span>
+      <span class="n">${ICON.heart}</span>
       <span class="grow"><span class="t">Cardio</span><br><span class="s">${cardioHoy.length ? cardioHoy.map((c) => `${esc(c.tipo)} · ${num(c.minutos)} min`).join(' · ') : 'Cinta inclinada · 45 min'}</span></span>
-      <span class="cnt ${cardioHoy.length ? 'acc' : ''}">${cardioHoy.length ? '✓' : '+'}</span>
+      <span class="cnt">${cardioHoy.length ? 'HECHO' : '+'}</span>
     </button>`;
 
   let cuerpo = '';
@@ -456,17 +480,17 @@ function vHoy() {
     cuerpo = `
       <div class="col" style="gap:8px">
         <div class="bars">${dia.ejercicios.map((ex, i) => `<i class="${hechos[i] >= ex.series ? 'on' : ''}"></i>`).join('')}</div>
-        <span class="small muted">${actual === -1 ? '¡Rutina completada! 💪' : `Ejercicio ${actual + 1} de ${dia.ejercicios.length} · ${nHechos} hechos`}</span>
+        <span class="label">${actual === -1 ? 'Rutina completada' : `${pad2(nHechos)}/${pad2(dia.ejercicios.length)} ejercicios hechos`}</span>
       </div>
       <div class="col">
         ${dia.ejercicios.map((ex, i) => {
           const u = ultimaSesion(ex.nombre);
           const est = hechos[i] >= ex.series ? 'done' : i === actual ? 'cur' : '';
           return `<button class="ex ${est}" data-act="ej" data-dia="${dia.id}" data-ej="${ex.id}">
-            <span class="n">${hechos[i] >= ex.series ? '✓' : i + 1}</span>
+            <span class="n">${hechos[i] >= ex.series ? ICON.check : pad2(i + 1)}</span>
             <span class="grow"><span class="t">${esc(ex.nombre)}</span>${ex.descanso === 0 ? '<span class="tag">SS</span>' : ''}<br>
-              <span class="s">${ex.series}×${ex.reps}${ex.descanso ? ` · ${ex.descanso} s` : ''}${u ? ` · Última: ${fmt(Math.max(...u.series.map((r) => num(r.peso))))} kg` : ''}</span></span>
-            <span class="cnt">${hechos[i]}/${ex.series}</span>
+              <span class="s">${ex.series}×${ex.reps}${ex.descanso ? ` · ${ex.descanso} S` : ''}${u ? ` · ÚLT ${fmt(Math.max(...u.series.map((r) => num(r.peso))))} KG` : ''}</span></span>
+            <span class="cnt">${i === actual && !hechos[i] ? ICON.arrow : `${hechos[i]}/${ex.series}`}</span>
           </button>`;
         }).join('')}
       </div>
@@ -477,13 +501,13 @@ function vHoy() {
   }
 
   return `
-    <header class="col" style="gap:4px">
-      <span class="small muted">${fechaLarga(h)}</span>
-      <h1>${dia ? esc(dia.nombre) : 'Día de cardio'}</h1>
+    <header class="col" style="gap:8px">
+      <div class="between mono small"><span>${fechaMono(h)}</span><span>C${pb.ciclo}/${pb.ciclos} · ${Math.min(pb.antesHoy + 1, pb.total)}/${pb.total}</span></div>
+      <h1>${dia ? esc(dia.nombre) : 'Cardio'}</h1>
+      ${planHtml}
     </header>
     ${avisoBloque()}
     <div class="chips">${chips}</div>
-    ${planHtml}
     ${cuerpo}
     <span class="sync"></span>`;
 }
@@ -511,42 +535,54 @@ function vEjercicio() {
   const siguientes = dia.ejercicios.slice(idx + 1, idx + 3);
   const completo = hechas.length >= ex.series;
 
+  const total = Math.max(ex.series, hechas.length + 1);
+  const chipsSeries = Array.from({ length: total }, (_, i) => {
+    const r = hechas[i];
+    if (r) return `<span class="ok">S${num(r.serie)} ${fmt(r.peso)}×${num(r.reps)}</span>`;
+    return `<span class="${i === hechas.length ? '' : 'fut'}">S${nSig + i - hechas.length}${i === hechas.length ? ' AHORA' : ''}</span>`;
+  }).join('');
+  const ultima = hechas[hechas.length - 1];
+  const sig = dia.ejercicios[idx + 1];
+
   return `
-    <button class="back" data-act="go" data-v="hoy">‹ ${esc(dia.nombre)}</button>
-    <div class="card">
-      <div class="col" style="gap:4px">
-        <h2>${esc(ex.nombre)}</h2>
-        <span class="small muted">Objetivo ${ex.series}×${ex.reps}${ex.descanso ? ` · descanso ${ex.descanso} s` : ' · superserie con el siguiente'}</span>
-        <span class="small muted">${u ? `Última (${fechaCorta(u.fecha)}): ${resumenSeries(u.series)}` : 'Primera vez: apunta tu peso de referencia'}</span>
-      </div>
-      ${sug && sug.sube && !hechas.length ? `<div class="hint">↑ La última vez lo completaste todo: prueba con ${fmt(sug.peso)} kg</div>` : ''}
-      ${ex.nota ? `<details class="tec"><summary>Técnica</summary><p>${esc(ex.nota)}</p></details>` : ''}
-      ${hechas.length ? `<div class="col">${hechas.map((r) => `
-        <div class="set"><span class="muted">Serie ${num(r.serie)}</span><span>${fmt(r.peso)} kg × ${num(r.reps)}</span>
-          <span class="row" style="gap:0"><span class="ok">✓</span><button class="x" data-act="delSerie" data-id="${r.id}" aria-label="Borrar serie ${num(r.serie)}">×</button></span></div>`).join('')}</div>` : ''}
-      <div class="steppers">
-        <div class="stepper">
-          <span class="label">Peso (kg)</span>
-          <div class="ctl">
-            <button class="round" data-act="step" data-f="peso" data-d="-1" aria-label="Restar peso">−</button>
-            <input id="inPeso" type="number" inputmode="decimal" step="any" value="${draft.peso}" aria-label="Peso en kilos">
-            <button class="round" data-act="step" data-f="peso" data-d="1" aria-label="Sumar peso">+</button>
-          </div>
-        </div>
-        <div class="stepper">
-          <span class="label">Repes</span>
-          <div class="ctl">
-            <button class="round" data-act="step" data-f="reps" data-d="-1" aria-label="Restar repeticiones">−</button>
-            <input id="inReps" type="number" inputmode="numeric" value="${draft.reps}" aria-label="Repeticiones">
-            <button class="round" data-act="step" data-f="reps" data-d="1" aria-label="Sumar repeticiones">+</button>
-          </div>
-        </div>
-      </div>
-      <button class="btn ${completo ? 'ghost' : ''}" data-act="guardarSerie">${completo ? `Añadir serie extra (${nSig})` : `Guardar serie ${nSig}`}</button>
+    <div class="between">
+      <button class="back" data-act="go" data-v="hoy">${ICON.back}${esc(dia.nombre)}</button>
+      <span class="mono small">${pad2(idx + 1)}/${pad2(dia.ejercicios.length)} · SERIE ${nSig}/${ex.series}</span>
     </div>
-    ${completo && siguientes[0] ? `<button class="btn" data-act="ej" data-dia="${dia.id}" data-ej="${siguientes[0].id}">Siguiente: ${esc(siguientes[0].nombre)} →</button>` : ''}
-    ${siguientes.length ? `<div class="col" style="gap:4px"><span class="label">A continuación</span>
-      ${siguientes.map((s) => `<button class="between link" style="color:var(--text);width:100%" data-act="ej" data-dia="${dia.id}" data-ej="${s.id}"><span>${esc(s.nombre)}</span><span class="muted">${s.series}×${s.reps}</span></button>`).join('')}</div>` : ''}
+    <div class="col" style="gap:6px">
+      <h1 class="h-ej">${esc(ex.nombre)}</h1>
+      <span class="mono small muted">${u ? `ÚLT ${fechaMono(u.fecha)}: ${resumenSeries(u.series).toUpperCase()}` : 'PRIMERA VEZ: APUNTA TU PESO DE REFERENCIA'}</span>
+      ${sug && sug.sube && !hechas.length ? `<span class="hint">LA ÚLTIMA VEZ LO COMPLETASTE TODO → PRUEBA CON ${fmt(sug.peso)} KG</span>` : ''}
+    </div>
+    ${ex.nota ? `<details class="tec"><summary>Técnica</summary><p>${esc(ex.nota)}</p></details>` : ''}
+    <div class="hierro">
+      <div class="stack" id="pila" role="img" aria-label="Pila de pesos: ${fmt(draft.peso)} kg">${pilaHtml(draft.peso)}</div>
+      <div class="col grow" style="gap:10px">
+        <div class="panel">
+          <label class="label" for="inPeso">Kg</label>
+          <input id="inPeso" type="number" inputmode="decimal" step="any" value="${draft.peso}">
+          <div class="pm">
+            <button data-act="step" data-f="peso" data-d="-1" aria-label="Restar ${fmt(S.cfg.paso)} kg">−</button>
+            <button class="mas" data-act="step" data-f="peso" data-d="1" aria-label="Sumar ${fmt(S.cfg.paso)} kg">+</button>
+          </div>
+        </div>
+        <div class="panel">
+          <label class="label" for="inReps">Repes</label>
+          <input id="inReps" type="number" inputmode="numeric" value="${draft.reps}">
+          <div class="pm">
+            <button data-act="step" data-f="reps" data-d="-1" aria-label="Restar una repetición">−</button>
+            <button class="mas" data-act="step" data-f="reps" data-d="1" aria-label="Sumar una repetición">+</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="sets">${chipsSeries}</div>
+    <span class="mono small muted" style="text-align:center">${ex.descanso ? `DESPUÉS: DESCANSO ${ex.descanso} S` : sig ? `SUPERSERIE → ${esc(sig.nombre).toUpperCase()}` : ''}</span>
+    <button class="btn big ${completo ? 'ghost' : ''}" data-act="guardarSerie">${completo ? `SERIE EXTRA ${nSig}` : `SERIE ${nSig} HECHA`} ${ICON.check}</button>
+    ${completo && siguientes[0] ? `<button class="btn dark" data-act="ej" data-dia="${dia.id}" data-ej="${siguientes[0].id}">${esc(siguientes[0].nombre)} ${ICON.arrow}</button>` : ''}
+    ${ultima ? `<button class="link" data-act="delSerie" data-id="${ultima.id}">Borrar la última serie (S${num(ultima.serie)} · ${fmt(ultima.peso)} kg × ${num(ultima.reps)})</button>` : ''}
+    ${siguientes.length ? `<div class="col" style="gap:6px"><span class="label">A continuación</span>
+      ${siguientes.map((x) => `<button class="ex" data-act="ej" data-dia="${dia.id}" data-ej="${x.id}"><span class="grow"><span class="t">${esc(x.nombre)}</span></span><span class="cnt">${x.series}×${x.reps}</span></button>`).join('')}</div>` : ''}
     <span class="sync"></span>`;
 }
 
@@ -566,7 +602,7 @@ function vCardio() {
   }
   const cinta = /cinta|carrera/i.test(draft.tipo);
   return `
-    <button class="back" data-act="go" data-v="hoy">‹ Hoy</button>
+    <button class="back" data-act="go" data-v="hoy">${ICON.back}Hoy</button>
     <h1>Cardio</h1>
     <div class="chips">${CARDIO_TIPOS.map((t) => `<button class="chip ${t === draft.tipo ? 'on' : ''}" data-act="cardioTipo" data-t="${esc(t)}">${esc(t)}</button>`).join('')}</div>
     <div class="card">
@@ -636,11 +672,11 @@ function vHistorial() {
   return `
     <h1>Historial</h1>
     <div class="row">
-      <div class="stat"><div class="num acc">${diasMes}</div><div class="small muted">días este mes</div></div>
+      <div class="stat"><div class="num"><span class="acc">${diasMes}</span></div><div class="small muted">días este mes</div></div>
       <div class="stat"><div class="num">${seriesMes}</div><div class="small muted">series este mes</div></div>
     </div>
     <div class="card">
-      <div class="between"><span class="label">Últimas 12 semanas</span><span class="small muted"><span class="acc">■</span> pesas <span style="color:#3DDCFF">■</span> cardio</span></div>
+      <div class="between"><span class="label">Últimas 12 semanas</span><span class="mono small">■ PESAS <span style="color:#C9A800">■</span> CARDIO</span></div>
       <div class="heat">${celdas}</div>
     </div>
     <div class="card chart">
@@ -675,14 +711,14 @@ function pintarGrafica() {
   const record = Math.max(...pts.map((p) => p.max));
   cont.innerHTML = `
     <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Evolución del peso en ${esc(V.graf)}">
-      ${ticks.map((t) => `<line x1="${pl}" x2="${W - pr}" y1="${y(t)}" y2="${y(t)}" stroke="#22282E"/><text x="${pl - 6}" y="${y(t) + 4}" fill="#8A9399" font-size="10" text-anchor="end">${Math.round(t)}</text>`).join('')}
-      <path d="${linea('e1')}" fill="none" stroke="#8A9399" stroke-width="1.5" stroke-dasharray="4 4"/>
-      <path d="${linea('max')}" fill="none" stroke="#C6F432" stroke-width="2.5" stroke-linejoin="round"/>
-      ${pts.map((p, i) => `<circle cx="${x(i)}" cy="${y(p.max)}" r="${p.max === record ? 5 : 3.5}" fill="${p.max === record ? '#C6F432' : '#0B0D0F'}" stroke="#C6F432" stroke-width="2"/>`).join('')}
-      <text x="${pl}" y="${H - 6}" fill="#8A9399" font-size="10">${fechaCorta(pts[0].f)}</text>
-      <text x="${W - pr}" y="${H - 6}" fill="#8A9399" font-size="10" text-anchor="end">${fechaCorta(pts[pts.length - 1].f)}</text>
+      ${ticks.map((t) => `<line x1="${pl}" x2="${W - pr}" y1="${y(t)}" y2="${y(t)}" stroke="#CFCBC3"/><text x="${pl - 6}" y="${y(t) + 4}" fill="#55524C" font-size="10" text-anchor="end">${Math.round(t)}</text>`).join('')}
+      <path d="${linea('e1')}" fill="none" stroke="#8A867E" stroke-width="1.5" stroke-dasharray="4 4"/>
+      <path d="${linea('max')}" fill="none" stroke="#111111" stroke-width="3" stroke-linejoin="miter"/>
+      ${pts.map((p, i) => `<rect x="${x(i) - (p.max === record ? 6 : 4)}" y="${y(p.max) - (p.max === record ? 6 : 4)}" width="${p.max === record ? 12 : 8}" height="${p.max === record ? 12 : 8}" fill="${p.max === record ? '#FFD60A' : '#111111'}" stroke="#111111" stroke-width="2"/>`).join('')}
+      <text x="${pl}" y="${H - 6}" fill="#55524C" font-size="10">${fechaCorta(pts[0].f)}</text>
+      <text x="${W - pr}" y="${H - 6}" fill="#55524C" font-size="10" text-anchor="end">${fechaCorta(pts[pts.length - 1].f)}</text>
     </svg>
-    <div class="between small"><span><span class="acc">●</span> Peso máximo · récord ${fmt(record)} kg</span><span class="muted">- - 1RM estimado</span></div>`;
+    <div class="between mono small"><span>■ PESO MÁX · RÉCORD ${fmt(record)} KG</span><span class="muted">- - 1RM EST.</span></div>`;
 }
 
 function vRutinas() {
@@ -728,7 +764,7 @@ function vRutinaEdit() {
   const r = S.rutinas.find((x) => x.id === V.id);
   if (!r) { V = { view: 'rut' }; return vRutinas(); }
   return `
-    <button class="back" data-act="go" data-v="rut">‹ Rutinas</button>
+    <button class="back" data-act="go" data-v="rut">${ICON.back}Rutinas</button>
     <label class="field"><span>Nombre del día</span><input class="input" data-field="rutNombre" value="${esc(r.nombre)}"></label>
     <div class="col">
       ${r.ejercicios.map((ex, i) => `
@@ -796,6 +832,14 @@ function leerDraft() {
   if (n && draft) draft.nota = n.value;
 }
 
+function pintarPila() {
+  const p = $('#pila');
+  if (p && draft) { p.innerHTML = pilaHtml(draft.peso); p.setAttribute('aria-label', `Pila de pesos: ${fmt(draft.peso)} kg`); }
+}
+document.addEventListener('input', (ev) => {
+  if (ev.target.id === 'inPeso' && draft) { draft.peso = num(ev.target.value); pintarPila(); }
+});
+
 function rutina() { return S.rutinas.find((x) => x.id === V.id); }
 
 const A = {
@@ -809,6 +853,7 @@ const A = {
     draft[f] = Math.max(0, Math.round((num(draft[f]) + paso) * 100) / 100);
     const el = document.getElementById('in' + f.charAt(0).toUpperCase() + f.slice(1));
     if (el) el.value = draft[f];
+    if (f === 'peso') pintarPila();
   },
   guardarSerie() {
     desbloquearAudio();
