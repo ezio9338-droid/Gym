@@ -142,7 +142,7 @@ function cargar() {
     series: s.series || [],
     cardio: s.cardio || [],
     cola: s.cola || [],
-    cfg: Object.assign({ url: '', clave: '', paso: 2.5, pantalla: true }, s.cfg || {}),
+    cfg: Object.assign({ url: '', clave: '', paso: 2.5, pantalla: true, silencio: false }, s.cfg || {}),
     sesion: s.sesion || { fecha: '', diaId: '' },
     timer: s.timer || null,
   };
@@ -360,8 +360,9 @@ let tick = null;
 
 function desbloquearAudio() {
   try {
-    // iOS 17+: que suene aunque el móvil esté en silencio
-    if (navigator.audioSession) navigator.audioSession.type = 'playback';
+    // 'ambient': el pitido se mezcla con tu música sin pararla (pero respeta el modo silencio).
+    // 'playback': suena aunque el móvil esté en silencio, pero pausa la música de otras apps.
+    if (navigator.audioSession) navigator.audioSession.type = S.cfg.silencio ? 'playback' : 'ambient';
     audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
     if (audioCtx.state === 'suspended') audioCtx.resume();
   } catch (_) { /* sin audio */ }
@@ -826,7 +827,8 @@ function vAjustes() {
     </div>
     <div class="card">
       <h3>Avisos del descanso</h3>
-      <span class="small muted">Con la app abierta, el descanso pita (también en silencio), hace cuenta atrás 3-2-1 y vibra en Android.</span>
+      <span class="small muted">Con la app abierta, el descanso hace cuenta atrás 3-2-1 y pita al terminar, mezclado con tu música sin pararla.</span>
+      <button class="btn ghost sm" data-act="silencio">Pitar aunque el móvil esté en silencio: ${S.cfg.silencio ? 'Sí (pausa la música)' : 'No'}</button>
       <button class="btn ghost sm" data-act="pantalla">Mantener la pantalla encendida mientras entrenas: ${S.cfg.pantalla ? 'Sí' : 'No'}</button>
       ${'Notification' in window
         ? `<button class="btn ghost sm" data-act="notif" ${Notification.permission === 'granted' ? 'disabled' : ''}>${Notification.permission === 'granted' ? 'Notificaciones activadas ✓' : Notification.permission === 'denied' ? 'Notificaciones bloqueadas (actívalas en los ajustes del móvil)' : 'Activar notificaciones'}</button>`
@@ -969,6 +971,7 @@ const A = {
     location.reload();
   },
   vaciarPrueba() { try { localStorage.removeItem('gym-prueba'); } catch (_) { /* */ } location.reload(); },
+  silencio() { S.cfg.silencio = !S.cfg.silencio; guardar(); desbloquearAudio(); render(); },
   pantalla() { S.cfg.pantalla = !S.cfg.pantalla; guardar(); if (!S.cfg.pantalla) soltarPantalla(); render(); },
   notif() {
     desbloquearAudio();
