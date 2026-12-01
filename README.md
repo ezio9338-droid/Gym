@@ -12,15 +12,15 @@ App personal para registrar el entrenamiento desde el móvil: series, pesos, des
 1. Crea una hoja nueva en Google Sheets (por ejemplo, «Gym»).
 2. Menú **Extensiones › Apps Script**.
 3. Borra lo que haya y pega el contenido de [`apps-script/Code.gs`](apps-script/Code.gs).
-4. En la línea `const CLAVE = 'CAMBIA_ESTA_CLAVE';` pon una contraseña larga que solo sepas tú. **No la subas nunca al repositorio.**
-5. Guarda (icono del disquete).
+4. Guarda (icono del disquete).
+5. **Configuración del proyecto** (engranaje de la izquierda) › **Propiedades del script** › *Añadir propiedad del script*: propiedad `CLAVE`, valor una contraseña larga que solo sepas tú › Guardar. La clave vive ahí, fuera del código, así que puedes pegar versiones nuevas de `Code.gs` sin tocarla.
 6. **Implementar › Nueva implementación** › tipo **Aplicación web**:
    - Ejecutar como: **Yo**
    - Quién tiene acceso: **Cualquier usuario**
 7. Autoriza los permisos (en «Google no ha verificado esta aplicación», pulsa Configuración avanzada › Ir a… — es tu propio script).
 8. Copia la **URL de la aplicación web** (termina en `/exec`).
 
-> Si más adelante cambias el script: **Implementar › Gestionar implementaciones › editar › Versión: nueva versión**. Así la URL no cambia.
+> Si más adelante actualizas `Code.gs`: pega el código nuevo, guarda y ve a **Implementar › Gestionar implementaciones › editar › Versión: nueva versión**. Así la URL y la clave no cambian.
 
 ### 2. GitHub Pages
 Repositorio › **Settings › Pages** › Source: *Deploy from a branch* › Branch: `main` / `(root)` › Save.

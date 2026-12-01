@@ -1,15 +1,15 @@
 /**
  * Backend de la app Gym — pega este archivo en Extensiones › Apps Script
- * de tu hoja de Google.
+ * de tu hoja de Google. Puedes reemplazarlo entero cuando haya actualizaciones:
+ * la clave NO está en el código.
  *
- * 1. Cambia CLAVE por una contraseña larga que solo sepas tú.
- *    (Esta clave NO se sube nunca al repositorio: solo vive aquí y en tu móvil.)
+ * 1. Configuración del proyecto (engranaje) › Propiedades del script › Añadir propiedad
+ *      Propiedad: CLAVE    Valor: una contraseña larga que solo sepas tú
  * 2. Implementar › Nueva implementación › Aplicación web
  *      Ejecutar como: Yo
  *      Quién tiene acceso: Cualquier usuario
  * 3. Copia la URL que termina en /exec y pégala en Ajustes de la app.
  */
-const CLAVE = 'CAMBIA_ESTA_CLAVE';
 
 const HOJAS = {
   Series: ['id', 'fecha', 'hora', 'dia', 'ejercicio', 'serie', 'peso', 'reps', 'nota'],
@@ -27,8 +27,9 @@ function doPost(e) {
   } catch (err) {
     return salida({ ok: false, error: 'Petición no válida' });
   }
-  if (CLAVE === 'CAMBIA_ESTA_CLAVE') return salida({ ok: false, error: 'Cambia la CLAVE en el Apps Script' });
-  if (req.key !== CLAVE) return salida({ ok: false, error: 'Clave incorrecta' });
+  const clave = PropertiesService.getScriptProperties().getProperty('CLAVE');
+  if (!clave) return salida({ ok: false, error: 'Falta la propiedad CLAVE en el Apps Script' });
+  if (req.key !== clave) return salida({ ok: false, error: 'Clave incorrecta' });
 
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
