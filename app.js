@@ -105,7 +105,9 @@ function pilaHtml(peso) {
 }
 
 /* ============ Estado ============ */
-const KEY = 'gym-v1';
+// Modo prueba: datos aparte, sin sincronizar; los datos reales no se tocan
+const PRUEBA = (() => { try { return localStorage.getItem('gym-modo') === 'prueba'; } catch (_) { return false; } })();
+const KEY = PRUEBA ? 'gym-prueba' : 'gym-v1';
 let S = cargar();
 let V = { view: 'hoy' }; // vista actual y parámetros
 let draft = null;        // valores de los steppers del ejercicio abierto
@@ -115,6 +117,12 @@ let estadoSync = '';
 function cargar() {
   let s = {};
   try { s = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (_) { s = {}; }
+  if (PRUEBA && !s.rutinas) {
+    // primera vez en modo prueba: copia rutinas, rotación y bloque reales, sin entrenos ni conexión
+    let real = {};
+    try { real = JSON.parse(localStorage.getItem('gym-v1')) || {}; } catch (_) { real = {}; }
+    s = { rutinas: real.rutinas, ciclo: real.ciclo, plan: real.plan, bloque: real.bloque, cfg: { paso: (real.cfg || {}).paso || 2.5, pantalla: true } };
+  }
   return {
     rutinas: migrarNombres(s.rutinas || rutinasPorDefecto()),
     rutinasAt: s.rutinasAt || 0,
@@ -274,6 +282,7 @@ async function api(body) {
 }
 
 async function sincronizar(pull = true) {
+  if (PRUEBA) { estadoSync = 'Modo prueba: no se guarda en la hoja'; pintarSync(); return; }
   if (!S.cfg.url || !S.cfg.clave) { estadoSync = 'Sin conectar a la hoja (ver Ajustes)'; pintarSync(); return; }
   if (sincronizando) return;
   if (!pull && !S.cola.length) return;
@@ -443,7 +452,8 @@ function render() {
     b.classList.toggle('on', V.view === v || (v === 'hoy' && (V.view === 'ej' || V.view === 'cardio')) || (v === 'rut' && V.view === 'rutEdit'));
   });
   const vistas = { hoy: vHoy, ej: vEjercicio, cardio: vCardio, hist: vHistorial, rut: vRutinas, rutEdit: vRutinaEdit, ajustes: vAjustes };
-  $('#app').innerHTML = (vistas[V.view] || vHoy)();
+  $('#app').innerHTML = (PRUEBA ? `<div class="aviso"><b>Modo prueba</b><span>Nada de lo que hagas cuenta: ni se sube a la hoja ni afecta a la rotación real.</span><button class="btn dark sm" data-act="modoPrueba">Salir del modo prueba</button></div>` : '')
+    + (vistas[V.view] || vHoy)();
   pintarSync();
   if (V.view === 'hist') pintarGrafica();
 }
@@ -818,6 +828,12 @@ function vAjustes() {
       <button class="btn ghost sm" data-act="cfgPaso">Guardar incremento</button>
     </div>
     <div class="card">
+      <h3>Modo prueba</h3>
+      <span class="small muted">Para probar la app sin que cuente: usa datos aparte, no se sube nada a la hoja y tus entrenos reales no se tocan.</span>
+      <button class="btn ${PRUEBA ? 'dark' : 'ghost'} sm" data-act="modoPrueba">${PRUEBA ? 'Salir del modo prueba' : 'Entrar en modo prueba'}</button>
+      ${PRUEBA ? '<button class="btn danger sm" data-act="vaciarPrueba">Borrar los datos de prueba</button>' : ''}
+    </div>
+    <div class="card">
       <h3>Copia de seguridad</h3>
       <button class="btn ghost sm" data-act="exportar">Exportar todo (JSON)</button>
       <label class="btn ghost sm" style="display:grid;place-items:center;cursor:pointer">Importar JSON<input type="file" accept="application/json,.json" data-field="importar" hidden></label>
@@ -934,6 +950,11 @@ const A = {
     guardar();
     sincronizar(true).then(() => toast(/Sin /.test(estadoSync) ? 'No se pudo conectar' : 'Conectado ✓'));
   },
+  modoPrueba() {
+    try { if (PRUEBA) localStorage.removeItem('gym-modo'); else localStorage.setItem('gym-modo', 'prueba'); } catch (_) { /* */ }
+    location.reload();
+  },
+  vaciarPrueba() { try { localStorage.removeItem('gym-prueba'); } catch (_) { /* */ } location.reload(); },
   pantalla() { S.cfg.pantalla = !S.cfg.pantalla; guardar(); if (!S.cfg.pantalla) soltarPantalla(); render(); },
   notif() {
     desbloquearAudio();

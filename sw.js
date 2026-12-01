@@ -1,6 +1,6 @@
 // Service worker: la app funciona sin conexión.
 // Sube la versión cuando cambies archivos para que el móvil coja la nueva.
-const VERSION = 'gym-v6';
+const VERSION = 'gym-v7';
 const ARCHIVOS = ['./', 'index.html', 'styles.css', 'app.js', 'manifest.json', 'icons/icon-192.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {
