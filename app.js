@@ -656,61 +656,181 @@ function vCardio() {
     <span class="sync"></span>`;
 }
 
+/* ============ Historial y estadísticas ============ */
+const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+const volumen = (rs) => rs.reduce((a, r) => a + num(r.peso) * num(r.reps), 0);
+const pct = (a, b) => (a > 0 ? ((b - a) / a) * 100 : null);
+const fmtPct = (v) => (v == null ? '—' : `${v > 0 ? '+' : ''}${(Math.round(v * 10) / 10).toString().replace('.', ',')}%`);
+const deltaHtml = (v, sufijo = '') => (v == null ? '' : `<span class="delta ${v > 0.05 ? 'up' : v < -0.05 ? 'down' : ''}">${fmtPct(v)}${sufijo}</span>`);
+const fmtKg = (n) => Math.round(n).toLocaleString('es-ES');
+const mesDe = (ym, d) => { const [y, m] = ym.split('-').map(Number); const x = new Date(y, m - 1 + d, 1); return `${x.getFullYear()}-${pad2(x.getMonth() + 1)}`; };
+const abrevDia = (n) => {
+  const t = String(n).trim();
+  const m = t.match(/^(\D)\D*\s*(\d+)$/);
+  if (m) return (m[1] + m[2]).toUpperCase();          // Leg 1 → L1
+  if (/^pull/i.test(t)) return 'PL';
+  if (/^push/i.test(t)) return 'PU';
+  return t.slice(0, 2).toUpperCase();
+};
+
+// Mejor serie (1RM estimado) de cada día para un ejercicio
+function mejoresPorFecha(nombre) {
+  const m = {};
+  S.series.filter((r) => norm(r.ejercicio) === norm(nombre)).forEach((r) => {
+    const e = e1rm(num(r.peso), num(r.reps));
+    if (!m[r.fecha] || e > m[r.fecha].e1) m[r.fecha] = { e1: e, peso: num(r.peso), reps: num(r.reps) };
+  });
+  return Object.keys(m).sort().map((f) => ({ f, ...m[f] }));
+}
+
+// Récords: días en los que un ejercicio superó su mejor marca anterior
+function recordsEn(prefijoFecha) {
+  const out = [];
+  const nombres = [...new Map(S.series.map((r) => [norm(r.ejercicio), r.ejercicio])).values()];
+  nombres.forEach((n) => {
+    let mejor = 0;
+    mejoresPorFecha(n).forEach((d, i) => {
+      if (i > 0 && d.e1 > mejor + 0.01 && d.f.startsWith(prefijoFecha)) out.push({ nombre: n, ...d });
+      mejor = Math.max(mejor, d.e1);
+    });
+  });
+  return out;
+}
+
+// hastaDia: para comparar el mes en curso con el mismo periodo del mes anterior
+function resumenMes(ym, hastaDia = 31) {
+  const dentro = (f) => f.startsWith(ym) && num(f.slice(8, 10)) <= hastaDia;
+  const ss = S.series.filter((r) => dentro(r.fecha));
+  const cc = S.cardio.filter((r) => dentro(r.fecha));
+  return {
+    dias: new Set([...ss, ...cc].map((r) => r.fecha)).size,
+    vol: volumen(ss),
+    series: ss.length,
+    cardio: cc.reduce((a, c) => a + num(c.minutos), 0),
+  };
+}
+
 function vHistorial() {
   const h = hoy();
-  const fechasPesas = new Set(S.series.map((r) => r.fecha));
-  const fechasCardio = new Set(S.cardio.map((r) => r.fecha));
-  const mes = h.slice(0, 7);
-  const diasMes = new Set([...fechasPesas, ...fechasCardio].filter((f) => f.startsWith(mes))).size;
-  const seriesMes = S.series.filter((r) => r.fecha.startsWith(mes)).length;
+  if (!V.mes) V.mes = h.slice(0, 7);
+  const ym = V.mes;
+  const [Y, M] = ym.split('-').map(Number);
 
-  // mapa de calor: últimas 12 semanas, empezando en lunes
-  const hoyD = new Date();
-  const lunes = new Date(hoyD); lunes.setDate(hoyD.getDate() - ((hoyD.getDay() + 6) % 7) - 7 * 11);
-  let celdas = '';
-  for (let i = 0; i < 84; i++) {
-    const d = new Date(lunes); d.setDate(lunes.getDate() + i);
-    const f = fechaStr(d);
-    const cls = f > h ? 'f' : fechasPesas.has(f) ? 'p' : fechasCardio.has(f) ? 'c' : '';
-    celdas += `<i class="${cls} ${f === h ? 'today' : ''}" title="${f}"></i>`;
+  // --- resumen del mes frente al anterior
+  const r = resumenMes(ym);
+  const enCurso = ym === h.slice(0, 7);
+  const rAnt = resumenMes(mesDe(ym, -1), enCurso ? num(h.slice(8, 10)) : 31);
+  const mAnt = MESES[(M + 10) % 12].slice(0, 3).toLowerCase();
+  const vsTxt = `<span class="mono small muted">vs ${mAnt}${enCurso ? ` 1–${num(h.slice(8, 10))}` : ''}</span>`;
+  const recs = recordsEn(ym);
+  // media de días por semana en las últimas 4 semanas
+  const hace28 = fechaStr(new Date(Date.now() - 27 * 864e5));
+  const dias28 = new Set([...S.series, ...S.cardio].filter((x) => x.fecha >= hace28 && x.fecha <= h).map((x) => x.fecha)).size;
+
+  // --- calendario
+  const porFecha = {};
+  S.series.forEach((x) => { const o = porFecha[x.fecha] || (porFecha[x.fecha] = { dias: new Set(), cardio: false }); o.dias.add(x.dia); });
+  S.cardio.forEach((x) => { const o = porFecha[x.fecha] || (porFecha[x.fecha] = { dias: new Set(), cardio: false }); o.cardio = true; });
+  const primero = new Date(Y, M - 1, 1);
+  const huecos = (primero.getDay() + 6) % 7;
+  const nDias = new Date(Y, M, 0).getDate();
+  let celdas = ['L', 'M', 'X', 'J', 'V', 'S', 'D'].map((d) => `<b>${d}</b>`).join('') + '<i></i>'.repeat(huecos);
+  for (let d = 1; d <= nDias; d++) {
+    const f = `${ym}-${pad2(d)}`;
+    const o = porFecha[f];
+    const pesas = o && o.dias.size;
+    const cls = [pesas ? 'p' : o && o.cardio ? 'c' : '', pesas && o.cardio ? 'pc' : '', f === h ? 'today' : '', f === V.diaSel ? 'sel' : '', f > h ? 'fut' : ''].join(' ');
+    const et = pesas ? [...o.dias].map(abrevDia).join('+') : o && o.cardio ? 'CA' : '';
+    celdas += `<button class="${cls}" data-act="calDia" data-f="${f}" aria-label="${d} de ${MESES[M - 1]}${et ? ': ' + et : ''}"><span>${d}</span>${et ? `<em>${et}</em>` : ''}</button>`;
   }
 
-  const nombres = [...new Map(S.series.map((r) => [norm(r.ejercicio), r.ejercicio])).values()].sort((a, b) => a.localeCompare(b, 'es'));
+  // --- día seleccionado
+  const sel = V.diaSel && V.diaSel.startsWith(ym) ? V.diaSel : '';
+  const detalle = sel ? sesionHtml(sel, true) : '';
+
+  // --- progreso por ejercicio: desde el primer registro y frente a la sesión anterior
+  const nombres = [...new Map(S.series.map((x) => [norm(x.ejercicio), x.ejercicio])).values()];
+  const progreso = nombres.map((n) => {
+    const d = mejoresPorFecha(n);
+    const ult = d[d.length - 1];
+    return { n, ult, total: d.length > 1 ? pct(d[0].e1, ult.e1) : null, ant: d.length > 1 ? pct(d[d.length - 2].e1, ult.e1) : null, sesiones: d.length };
+  }).sort((a, b) => (b.total ?? -999) - (a.total ?? -999));
+  const conMejora = progreso.filter((p) => p.total != null);
+  const media = conMejora.length ? conMejora.reduce((a, p) => a + p.total, 0) / conMejora.length : null;
+
+  // --- volumen por rutina: última sesión frente a la anterior del mismo día
+  const rutinasVol = S.rutinas.map((rt) => {
+    const fechas = [...new Set(S.series.filter((x) => norm(x.dia) === norm(rt.nombre)).map((x) => x.fecha))].sort();
+    if (!fechas.length) return null;
+    const v = (f) => volumen(S.series.filter((x) => x.fecha === f && norm(x.dia) === norm(rt.nombre)));
+    const u = fechas[fechas.length - 1];
+    return { nombre: rt.nombre, fecha: u, vol: v(u), d: fechas.length > 1 ? pct(v(fechas[fechas.length - 2]), v(u)) : null };
+  }).filter(Boolean);
+
   if (!V.graf || !nombres.some((n) => norm(n) === norm(V.graf))) {
-    // por defecto, el ejercicio con más días registrados
-    const dias = (n) => new Set(seriesDe(n).map((r) => r.fecha)).size;
+    const dias = (n) => new Set(seriesDe(n).map((x) => x.fecha)).size;
     V.graf = nombres.slice().sort((a, b) => dias(b) - dias(a))[0] || '';
   }
 
-  const fechas = [...new Set([...fechasPesas, ...fechasCardio])].sort().reverse().slice(0, 20);
-  const sesiones = fechas.map((f) => {
-    const ss = S.series.filter((r) => r.fecha === f);
-    const cc = S.cardio.filter((r) => r.fecha === f);
-    const dias = [...new Set(ss.map((r) => r.dia))].join(' + ') || 'Cardio';
-    const porEj = [...new Map(ss.map((r) => [norm(r.ejercicio), r.ejercicio])).values()];
-    return `<details class="card tight sess"><summary class="between"><span><b>${esc(dias)}</b><br><span class="small muted">${fechaCorta(f)}</span></span>
-      <span class="small muted">${ss.length ? `${ss.length} series` : ''}${cc.length ? `${ss.length ? ' · ' : ''}${cc.map((c) => `${num(c.minutos)}′`).join(' + ')} cardio` : ''}</span></summary>
-      <div class="body">${porEj.map((n) => `<div class="between"><span>${esc(n)}</span><span class="muted">${resumenSeries(seriesDe(n, f))}</span></div>`).join('')}
-      ${cc.map((c) => `<div class="between"><span>${esc(c.tipo)}</span><span class="muted">${num(c.minutos)} min${c.nota ? ' · ' + esc(c.nota) : ''}</span></div>`).join('')}</div></details>`;
-  }).join('');
+  const recientes = [...new Set([...S.series, ...S.cardio].map((x) => x.fecha))].sort().reverse().slice(0, 10);
 
   return `
     <h1>Historial</h1>
-    <div class="row">
-      <div class="stat"><div class="num"><span class="acc">${diasMes}</span></div><div class="small muted">días este mes</div></div>
-      <div class="stat"><div class="num">${seriesMes}</div><div class="small muted">series este mes</div></div>
+
+    <div class="between">
+      <button class="icon-btn" data-act="calMes" data-d="-1" aria-label="Mes anterior">‹</button>
+      <h2>${MESES[M - 1]} ${Y}</h2>
+      <button class="icon-btn" data-act="calMes" data-d="1" aria-label="Mes siguiente" ${ym >= h.slice(0, 7) ? 'disabled' : ''}>›</button>
     </div>
+    <div class="stats4">
+      <div class="stat"><div class="num"><span class="acc">${r.dias}</span></div><div class="small muted">días entrenados</div>${rAnt.dias ? `<div class="row" style="gap:6px"><span class="delta ${r.dias > rAnt.dias ? 'up' : r.dias < rAnt.dias ? 'down' : ''}">${r.dias - rAnt.dias >= 0 ? '+' : ''}${r.dias - rAnt.dias}</span>${vsTxt}</div>` : ''}</div>
+      <div class="stat"><div class="num">${fmtKg(r.vol)}</div><div class="small muted">kg levantados</div>${rAnt.vol ? `<div class="row" style="gap:6px">${deltaHtml(pct(rAnt.vol, r.vol))}${vsTxt}</div>` : ''}</div>
+      <div class="stat"><div class="num">${r.cardio}</div><div class="small muted">min de cardio</div>${rAnt.cardio ? `<div class="row" style="gap:6px">${deltaHtml(pct(rAnt.cardio, r.cardio))}${vsTxt}</div>` : ''}</div>
+      <div class="stat"><div class="num">${recs.length}</div><div class="small muted">récords del mes</div></div>
+    </div>
+
     <div class="card">
-      <div class="between"><span class="label">Últimas 12 semanas</span><span class="mono small">■ PESAS <span style="color:#C9A800">■</span> CARDIO</span></div>
-      <div class="heat">${celdas}</div>
+      <div class="cal">${celdas}</div>
+      <div class="between mono small"><span><span class="sw p"></span>PESAS <span class="sw c"></span>CARDIO</span><span class="muted">${(dias28 / 4).toFixed(1).replace('.', ',')} días/sem (4 sem)</span></div>
     </div>
-    <div class="card chart">
-      <span class="label">Progreso por ejercicio</span>
-      ${nombres.length ? `<select class="input" data-act="graf">${nombres.map((n) => `<option ${norm(n) === norm(V.graf) ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
+    ${detalle}
+
+    ${recs.length ? `<div class="card"><span class="label">Récords de ${MESES[M - 1].toLowerCase()}</span>
+      ${recs.slice(-8).reverse().map((x) => `<div class="between"><span><b>${esc(x.nombre)}</b><br><span class="mono small muted">${fechaMono(x.f)}</span></span><span class="mono">${fmt(x.peso)}×${x.reps}</span></div>`).join('')}</div>` : ''}
+
+    ${progreso.length ? `<div class="card">
+      <div class="between"><span class="label">Mejora por ejercicio</span>${media != null ? `<span class="mono small">MEDIA ${fmtPct(media)}</span>` : ''}</div>
+      <span class="small muted">1RM estimado de tu mejor serie: desde el primer registro y frente a la sesión anterior.</span>
+      ${progreso.slice(0, V.verTodos ? 999 : 6).map((p) => `<button class="prog" data-act="grafDe" data-n="${esc(p.n)}">
+        <span class="grow"><b>${esc(p.n)}</b><br><span class="mono small muted">ÚLT ${fmt(p.ult.peso)}×${p.ult.reps} · ${p.sesiones} SES.</span></span>
+        <span class="col" style="gap:2px;align-items:flex-end">${p.total != null ? deltaHtml(p.total) : '<span class="mono small muted">1ª VEZ</span>'}${p.ant != null ? `<span class="mono small muted">ant. ${fmtPct(p.ant)}</span>` : ''}</span>
+      </button>`).join('')}
+      ${progreso.length > 6 ? `<button class="btn ghost sm" data-act="verTodos">${V.verTodos ? 'Ver menos' : `Ver los ${progreso.length} ejercicios`}</button>` : ''}
+    </div>` : ''}
+
+    ${rutinasVol.length ? `<div class="card"><span class="label">Volumen por rutina (última vs anterior)</span>
+      ${rutinasVol.map((x) => `<div class="between"><span><b>${esc(x.nombre)}</b><br><span class="mono small muted">${fechaMono(x.fecha)}</span></span><span class="col" style="gap:2px;align-items:flex-end"><span class="mono">${fmtKg(x.vol)} kg</span>${deltaHtml(x.d)}</span></div>`).join('')}</div>` : ''}
+
+    <div class="card chart" id="cardGraf">
+      <span class="label">Evolución por ejercicio</span>
+      ${nombres.length ? `<select class="input" data-act="graf">${nombres.slice().sort((a, b) => a.localeCompare(b, 'es')).map((n) => `<option ${norm(n) === norm(V.graf) ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
       <div id="grafica"></div>` : '<span class="muted small">Aún no hay datos. ¡A entrenar!</span>'}
     </div>
-    ${sesiones ? `<span class="label">Sesiones recientes</span><div class="col">${sesiones}</div>` : ''}
+
+    ${recientes.length ? `<span class="label">Sesiones recientes</span><div class="col">${recientes.map((f) => sesionHtml(f, false)).join('')}</div>` : ''}
     <span class="sync"></span>`;
+}
+
+function sesionHtml(f, abierta) {
+  const ss = S.series.filter((x) => x.fecha === f);
+  const cc = S.cardio.filter((x) => x.fecha === f);
+  if (!ss.length && !cc.length) return abierta ? `<div class="card tight"><span class="mono small">${fechaMono(f)}</span><span class="muted">Día sin entreno</span></div>` : '';
+  const dias = [...new Set(ss.map((x) => x.dia))].join(' + ') || 'Cardio';
+  const porEj = [...new Map(ss.map((x) => [norm(x.ejercicio), x.ejercicio])).values()];
+  return `<details class="card tight sess" ${abierta ? 'open' : ''}><summary class="between"><span><b>${esc(dias)}</b><br><span class="mono small muted">${fechaMono(f)}</span></span>
+    <span class="mono small muted">${ss.length ? `${ss.length} SERIES · ${fmtKg(volumen(ss))} KG` : ''}${cc.length ? `${ss.length ? ' · ' : ''}${cc.map((c) => `${num(c.minutos)}′`).join(' + ')} CARDIO` : ''}</span></summary>
+    <div class="body">${porEj.map((n) => `<div class="between"><span>${esc(n)}</span><span class="mono small muted">${resumenSeries(seriesDe(n, f)).toUpperCase()}</span></div>`).join('')}
+    ${cc.map((c) => `<div class="between"><span>${esc(c.tipo)}</span><span class="mono small muted">${num(c.minutos)} MIN${c.nota ? ' · ' + esc(c.nota) : ''}</span></div>`).join('')}</div></details>`;
 }
 
 function pintarGrafica() {
@@ -942,6 +1062,10 @@ const A = {
   },
   timerStop() { S.timer = null; guardar(); pintarTimer(); },
   graf() { /* gestionado en change */ },
+  calMes(d) { V.mes = mesDe(V.mes || hoy().slice(0, 7), num(d.d)); V.diaSel = ''; render(); },
+  verTodos() { V.verTodos = !V.verTodos; render(); },
+  calDia(d) { V.diaSel = V.diaSel === d.f ? '' : d.f; render(); },
+  grafDe(d) { V.graf = d.n; render(); const c = $('#cardGraf'); if (c) c.scrollIntoView({ behavior: 'smooth', block: 'start' }); },
   rutEdit(d) { V = { view: 'rutEdit', id: d.id }; render(); window.scrollTo(0, 0); },
   rutMover(d) { mover(S.rutinas, S.rutinas.findIndex((r) => r.id === d.id), num(d.d)); encolarConfig(); render(); },
   rutNueva() {

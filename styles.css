@@ -223,3 +223,30 @@ textarea.input { resize: vertical; min-height: 70px; }
 }
 .sync { font-family: var(--mono); font-size: 11px; color: var(--muted); }
 .sync.err { color: var(--warn); }
+
+/* estadísticas */
+.stats4 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.stats4 .stat { display: flex; flex-direction: column; gap: 2px; }
+.delta { font-family: var(--mono); font-size: 12px; font-weight: 700; align-self: flex-start; padding: 1px 5px; background: var(--card2); }
+.delta.up { background: var(--acc); color: var(--ink); }
+.delta.down { background: transparent; color: var(--warn); border: 1.5px solid var(--warn); }
+.cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.cal b { font-family: var(--mono); font-size: 11px; text-align: center; color: var(--muted); padding-bottom: 2px; }
+.cal button {
+  aspect-ratio: 1; border: none; background: var(--card2); padding: 0; position: relative;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+  font-family: var(--mono); font-weight: 700; font-size: 13px; color: var(--ink);
+}
+.cal button em { font-style: normal; font-size: 9px; letter-spacing: -0.02em; }
+.cal button.p { background: var(--ink); color: var(--bg); }
+.cal button.p em { color: var(--acc); }
+.cal button.c { background: var(--acc); }
+.cal button.pc::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: var(--acc); }
+.cal button.fut { background: transparent; color: #A8A49C; }
+.cal button.today { outline: 2px solid var(--ink); outline-offset: -2px; }
+.cal button.p.today { outline-color: var(--acc); }
+.cal button.sel { box-shadow: 0 0 0 3px var(--acc), 0 0 0 5px var(--ink); z-index: 1; }
+.sw { display: inline-block; width: 10px; height: 10px; vertical-align: -1px; margin: 0 4px 0 8px; }
+.sw.p { background: var(--ink); margin-left: 0; }
+.sw.c { background: var(--acc); outline: 1px solid var(--ink); }
+.prog { width: 100%; display: flex; align-items: center; gap: 10px; text-align: left; border: none; border-top: 1px solid var(--line); background: transparent; padding: 10px 0; color: var(--ink); }

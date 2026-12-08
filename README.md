@@ -42,7 +42,7 @@ La hoja creará sola las pestañas `Series`, `Cardio` y `Config`.
 - **Ejercicio:** cada serie se compara con la misma serie de la última sesión: si hiciste más repeticiones que el objetivo sugiere subir, si hiciste menos sugiere bajar y si llegaste justo, repetir. Al guardar cada serie salta el descanso.
 - **Superseries:** un ejercicio con descanso 0 te lleva directo al siguiente y vuelve después del descanso.
 - **Rutinas:** edita días, ejercicios, series, repeticiones, descansos y notas de técnica. Se guardan también en la hoja.
-- **Historial:** calendario de las últimas 12 semanas, gráfica de progreso por ejercicio y sesiones recientes.
+- **Historial:** calendario mensual con los días entrenados (y la sesión de cada día), resumen del mes comparado con el mismo periodo del mes anterior (días, kg levantados, minutos de cardio, récords), % de mejora por ejercicio (1RM estimado), volumen por rutina, gráfica de evolución y sesiones recientes.
 
 ## Archivos
 | Archivo | Qué es |
